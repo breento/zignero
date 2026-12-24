@@ -4,7 +4,8 @@ export interface UserProfile {
   postalCode?: string; city?: string; photoDataUrl?: string;
 }
 export interface OrganizationConfig {
-  organizationName: string; website: string; defaultAddress: string; logo: string; primaryColor: string;
+  organizationName: string; website: string; defaultAddress: string; logo: string; accentColor: string;
+  contactStyle: 'icons' | 'bullets' | 'none';
   defaultGreeting: string; template: 'compact'; avatarWidth: number; avatarHeight: number;
   logoWidth: number; logoHeight: number;
 }

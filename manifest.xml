@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0" xsi:type="MailApp">
-  <Id>f34c07e2-90fb-4bdd-91fc-cdd41e9ef812</Id><Version>0.1.0.0</Version><ProviderName>Zignero</ProviderName><DefaultLocale>en-US</DefaultLocale>
+  <Id>f34c07e2-90fb-4bdd-91fc-cdd41e9ef812</Id><Version>0.1.1.0</Version><ProviderName>Zignero</ProviderName><DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Zignero Signature"/><Description DefaultValue="Create and insert your Microsoft 365 email signature."/>
   <IconUrl DefaultValue="https://localhost:3000/assets/icon-64.png"/><HighResolutionIconUrl DefaultValue="https://localhost:3000/assets/icon-128.png"/><SupportUrl DefaultValue="https://localhost:3000/"/>
   <AppDomains><AppDomain>https://localhost:3000</AppDomain></AppDomains>

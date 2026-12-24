@@ -1,6 +1,6 @@
 # Zignero
 
-Zignero is a static Outlook add-in for generating and manually inserting a personalized Microsoft 365 email signature. It is independent of Breenzio. This MVP does not insert signatures automatically.
+Zignero 0.1.1 is a static Outlook add-in for generating and manually inserting a personalized Microsoft 365 email signature. It is independent of Breenzio. This MVP does not insert signatures automatically.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ npm run dev
 
 Outlook requires the add-in website to use HTTPS and trust its development certificate. `office-addin-dev-certs` creates and installs a local development certificate; approve its OS trust prompt. The Vite server then uses that certificate at `https://localhost:3000`. Update the same origin in `manifest.xml` and the Entra redirect URI if you use another port or hostname. The host-provided Office.js library is loaded from Microsoft's CDN.
 
-The standalone preview is available at `https://localhost:3000/preview.html`. It offers complete, sparse, and long-text fictional profiles.
+The standalone preview is available at `https://localhost:3000/preview.html`. It offers complete, sparse, and long-text fictional profiles, an immediate contact-style selector, and a narrow task-pane width toggle. Preview controls affect only the current preview; they do not write to `public/config.json`.
 
 ## Entra ID app registration
 
@@ -48,7 +48,18 @@ The manifest is compose-only and exposes one task pane button. It does not decla
 
 ## Organization configuration and template
 
-Edit `public/config.json` for organization name, website, fallback address, logo path, accent color, greeting, template key, and image dimensions. Use fictional examples in source control. The config validator accepts HTTPS website URLs, same-origin asset paths, six-digit hex colors, and image dimensions from 16 to 512 pixels.
+Edit `public/config.json` for organization name, website, fallback address, logo path, accent color, contact style, greeting, template key, and image dimensions. Use fictional examples in source control. The config validator accepts HTTPS website URLs, same-origin asset paths, six-digit hex colors, and image dimensions from 16 to 512 pixels. Existing config files without `contactStyle` default to `icons`; old `primaryColor` values are accepted when `accentColor` is absent.
+
+```json
+{
+  "contactStyle": "icons",
+  "accentColor": "#526E7B"
+}
+```
+
+Supported contact styles are `icons`, `bullets`, and `none`. The default template uses a 64 × 64 px avatar, 14 px avatar-to-text gap, 16 px bold name, 13 px role and contact text, and a 150 px logo (43 px high to preserve its ratio). Contacts appear as business phone, mobile phone, email, organization website, then postal address. Duplicate phone numbers are removed; `officeLocation` is not used as a postal address. The configured organization address is used when directory address fields are empty.
+
+The five contact symbols are small (12 × 12 px), monochrome PNG data URIs stored with the signature engine. They are recognizable handset, mobile, envelope, globe, and map-pin shapes. This avoids emoji font variance and external image requests; the five icon payloads add well under 2 KB. Their neutral ink color is fixed to `#526E7B` for reliable static PNG rendering. The configured accent color is used for bullet mode and link text. PNG data URIs are supported for Outlook body content, but clients may sanitize or alter images; verify them in Outlook and received messages.
 
 Edit `src/signature/template.html` for the email-safe markup. Keep table layout and inline CSS for broad mail compatibility. User data is HTML-escaped. `src/signature/engine.ts` can also be used from a browser or another host without Office.js.
 

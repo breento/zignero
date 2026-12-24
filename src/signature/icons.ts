@@ -1,0 +1,11 @@
+export type ContactIconName = 'businessPhone' | 'mobilePhone' | 'email' | 'website' | 'address';
+const iconPng: Record<ContactIconName, string> = {
+  businessPhone: 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAYUlEQVR42mNgGAgQlFf9HxnT1HCqWoLLcKpYQshwii3BZRDVLMFnCFUsIWQATS2geTANWESTZSkplpDtM5pbgk8j3S2hKJWRopFq8UGTfEJsQUjVnE6XEpeuFRPDKCAXAAA/hLAEIHG5pQAAAABJRU5ErkJggg==',
+  mobilePhone: 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAN0lEQVR42mNgGEgQlFf9n1hMU8NJtoQcw0myZNQCkiyghfpRC0YtGLWA3haMFnbD1AKa18nUBACV8gSv7s04ewAAAABJRU5ErkJggg==',
+  email: 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAXklEQVR42mNgGAWDCgTlVf+nFqap4VgtGRALKA1eonxASdwRHUTkJgycCnFpxmcwPnPwSmAziFiLibKA1OAjywJSUhnZFiCrIzbSybKAlCQ7jC0YmoUdzeuDUYALAAA6ngtd6eLfqwAAAABJRU5ErkJggg==',
+  website: 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAcElEQVR42mNgGDEgKK/6PzqmiaG4ME0NJ9kScgwn2hJsGpBpQuJ4LcFlOD4LSLIEmwJiLcClH6sFuMQIWYBLDK/thFyIywIMSyhJOUSlqOFlAU3igOapiK75gGY5meZlEV1KU7rUB3Sp0ehSJ1MDAAAuP2jhopiffAAAAABJRU5ErkJggg==',
+  address: 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAb0lEQVR42mNgGAwgKK/6Py5MM4MptogUw0m2hBSNZFmCSzE+g4i2AJchhIKEaF8Qazg+dSS5nhQXE/TF8LSAnDggOR5okorIzQcU5QVqqSdJE9UKPKobTk4yHZwWYDOMqoYTmw+obglNGwAMgwkAACJnlUwLtqf1AAAAAElFTkSuQmCC'
+};
+export function contactIconDataUri(name: ContactIconName): string {
+  return `data:image/png;base64,${iconPng[name]}`;
+}

@@ -1,8 +1,8 @@
 import type { OrganizationConfig } from './types';
 export const defaultConfig: OrganizationConfig = {
-  organizationName: 'Northstar Studio', website: 'https://northstar.example', defaultAddress: '24 Harbor Lane, Rotterdam 3011 AA',
-  logo: '/assets/logo.png', primaryColor: '#176b68', defaultGreeting: 'Kind regards,', template: 'compact',
-  avatarWidth: 64, avatarHeight: 64, logoWidth: 112, logoHeight: 32
+  organizationName: 'Northstar Studio', website: 'https://northstar.example', defaultAddress: '24 Harbor Lane, 3011 AA Rotterdam',
+  logo: '/assets/logo.png', accentColor: '#526E7B', contactStyle: 'icons', defaultGreeting: 'Kind regards,', template: 'compact',
+  avatarWidth: 64, avatarHeight: 64, logoWidth: 150, logoHeight: 43
 };
 export function validateConfig(value: unknown): OrganizationConfig {
   if (!value || typeof value !== 'object') throw new Error('Organization configuration must be an object.');
@@ -12,9 +12,11 @@ export function validateConfig(value: unknown): OrganizationConfig {
   if (v.template !== 'compact') throw new Error('Unsupported signature template.');
   const website = validateUrl(text('website'));
   const logo = validateUrl(text('logo'), true);
-  const primaryColor = text('primaryColor');
-  if (!/^#[\da-fA-F]{6}$/.test(primaryColor)) throw new Error('Invalid primary color.');
-  return { organizationName: text('organizationName'), website, defaultAddress: text('defaultAddress'), logo, primaryColor,
+  const accentColor = typeof v.accentColor === 'string' ? v.accentColor : typeof v.primaryColor === 'string' ? v.primaryColor : defaultConfig.accentColor;
+  if (!/^#[\da-fA-F]{6}$/.test(accentColor)) throw new Error('Invalid accent color.');
+  const contactStyle = v.contactStyle === undefined ? defaultConfig.contactStyle : v.contactStyle;
+  if (contactStyle !== 'icons' && contactStyle !== 'bullets' && contactStyle !== 'none') throw new Error('Invalid contact style.');
+  return { organizationName: text('organizationName'), website, defaultAddress: text('defaultAddress'), logo, accentColor, contactStyle,
     defaultGreeting: text('defaultGreeting'), template: 'compact', avatarWidth: dimension('avatarWidth'), avatarHeight: dimension('avatarHeight'),
     logoWidth: dimension('logoWidth'), logoHeight: dimension('logoHeight') };
 }
