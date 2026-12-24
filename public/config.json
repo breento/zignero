@@ -1,0 +1,13 @@
+{
+  "organizationName": "Northstar Studio",
+  "website": "https://northstar.example",
+  "defaultAddress": "24 Harbor Lane, Rotterdam 3011 AA",
+  "logo": "/assets/logo.png",
+  "primaryColor": "#176b68",
+  "defaultGreeting": "Kind regards,",
+  "template": "compact",
+  "avatarWidth": 64,
+  "avatarHeight": 64,
+  "logoWidth": 112,
+  "logoHeight": 32
+}
