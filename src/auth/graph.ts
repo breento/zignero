@@ -3,6 +3,8 @@ import type { UserProfile } from '../signature/types';
 const clientId = import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined;
 const tenantId = import.meta.env.VITE_ENTRA_TENANT_ID as string | undefined;
 let msalApp: IPublicClientApplication | undefined;
+export type PhotoDiagnostic = 'available' | 'not-found' | 'graph-request-failed' | 'unsupported-format' | 'too-large';
+export interface GraphProfileResult { profile: UserProfile; photoDiagnostic: PhotoDiagnostic }
 async function getApp(): Promise<IPublicClientApplication> {
   if (!clientId) throw new Error('Set VITE_ENTRA_CLIENT_ID in .env.local before connecting to Microsoft 365.');
   if (!tenantId) throw new Error('Set VITE_ENTRA_TENANT_ID in .env.local before connecting to Microsoft 365.');
@@ -17,21 +19,33 @@ async function getToken(): Promise<string> {
   try { const result = await app.acquireTokenSilent(request); return result.accessToken; }
   catch { const result = await app.acquireTokenPopup(request); return result.accessToken; }
 }
-export async function fetchProfile(): Promise<UserProfile> {
+async function fetchPhoto(token: string): Promise<{ photoDataUrl?: string; diagnostic: PhotoDiagnostic }> {
+  let response: Response;
+  try { response = await fetch('https://graph.microsoft.com/v1.0/me/photos/96x96/$value', { headers: { Authorization: `Bearer ${token}` } }); }
+  catch { return { diagnostic: 'graph-request-failed' }; }
+  if (response.status === 404) return { diagnostic: 'not-found' };
+  if (!response.ok) return { diagnostic: 'graph-request-failed' };
+  const contentType = response.headers.get('content-type')?.toLowerCase() || '';
+  if (!contentType.startsWith('image/')) return { diagnostic: 'unsupported-format' };
+  let blob: Blob;
+  try { blob = await response.blob(); }
+  catch { return { diagnostic: 'graph-request-failed' }; }
+  if (blob.size > 256_000) return { diagnostic: 'too-large' };
+  try { return { photoDataUrl: await blobToDataUrl(blob), diagnostic: 'available' }; }
+  catch { return { diagnostic: 'graph-request-failed' }; }
+}
+export async function fetchProfile(): Promise<GraphProfileResult> {
   const token = await getToken();
   const response = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,jobTitle,department,companyName,mail,userPrincipalName,businessPhones,mobilePhone,officeLocation,streetAddress,postalCode,city', { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(response.status === 403 ? 'Microsoft Graph denied profile access. Check User.Read consent.' : `Microsoft Graph profile request failed (${response.status}).`);
   const raw = await response.json() as Record<string, unknown>;
-  let photoDataUrl: string | undefined;
-  try {
-    const photo = await fetch('https://graph.microsoft.com/v1.0/me/photo/$value', { headers: { Authorization: `Bearer ${token}` } });
-    if (photo.ok) { const blob = await photo.blob(); if (blob.size <= 180_000 && blob.type.startsWith('image/')) photoDataUrl = await blobToDataUrl(blob); }
-  } catch { /* A missing photo is an expected Graph outcome. */ }
-  return {
+  const photo = await fetchPhoto(token);
+  const profile: UserProfile = {
     displayName: string(raw.displayName) || string(raw.userPrincipalName) || 'Your name', jobTitle: string(raw.jobTitle), department: string(raw.department),
     companyName: string(raw.companyName), email: string(raw.mail) || string(raw.userPrincipalName), businessPhones: Array.isArray(raw.businessPhones) ? raw.businessPhones.filter((x): x is string => typeof x === 'string') : [],
-    mobilePhone: string(raw.mobilePhone), officeLocation: string(raw.officeLocation), streetAddress: string(raw.streetAddress), postalCode: string(raw.postalCode), city: string(raw.city), photoDataUrl
+    mobilePhone: string(raw.mobilePhone), officeLocation: string(raw.officeLocation), streetAddress: string(raw.streetAddress), postalCode: string(raw.postalCode), city: string(raw.city), photoDataUrl: photo.photoDataUrl
   };
+  return { profile, photoDiagnostic: photo.diagnostic };
 }
 function string(value: unknown): string | undefined { return typeof value === 'string' && value.trim() ? value : undefined; }
 function blobToDataUrl(blob: Blob): Promise<string> { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('Could not read profile photo.')); reader.readAsDataURL(blob); }); }

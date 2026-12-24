@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "validate:manifest": "office-addin-manifest validate manifest.xml"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.27.0"
@@ -16,6 +17,7 @@
     "@types/node": "^22.15.30",
     "@types/office-js": "^1.0.527",
     "office-addin-dev-certs": "^3.0.1",
+    "office-addin-manifest": "^3.0.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

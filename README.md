@@ -26,19 +26,19 @@ npx office-addin-dev-certs install
 npm run dev
 ```
 
-Outlook requires the add-in website to use HTTPS and trust its development certificate. `office-addin-dev-certs` creates and installs a local development certificate; approve its OS trust prompt. The Vite server then uses that certificate at `https://localhost:3000`. Update the same origin in `manifest.xml` and the Entra redirect URI if you use another port or hostname. The host-provided Office.js library is loaded from Microsoft's CDN.
+Outlook requires the add-in website to use HTTPS and trust its development certificate. `office-addin-dev-certs` creates and installs a local development certificate; approve its OS trust prompt. The Vite server then uses that certificate at `https://localhost:3001`. Update the same origin in `manifest.xml` and the Entra redirect URI if you use another port or hostname. The host-provided Office.js library is loaded from Microsoft's CDN.
 
-The standalone preview is available at `https://localhost:3000/preview.html`. It offers complete, sparse, and long-text fictional profiles, an immediate contact-style selector, and a narrow task-pane width toggle. Preview controls affect only the current preview; they do not write to `public/config.json`.
+The standalone preview is available at `https://localhost:3001/preview.html`. It offers complete, sparse, and long-text fictional profiles, an immediate contact-style selector, and a narrow task-pane width toggle. Preview controls affect only the current preview; they do not write to `public/config.json`.
 
 ## Entra ID app registration
 
 1. Register a single-page application in Microsoft Entra ID for your tenant (single-tenant is recommended for an organization-owned deployment).
-2. Add the SPA redirect URI `brk-multihub://localhost:3000` (replace the host/port with the add-in origin). This is the NAA broker redirect.
+2. Add the SPA redirect URI `brk-multihub://localhost:3001` (replace the host/port with the add-in origin). This is the NAA broker redirect.
 3. Add Microsoft Graph **delegated** permission `User.Read`. Grant tenant consent if your organization requires admin consent.
 4. Copy `.env.example` to `.env.local` and set `VITE_ENTRA_CLIENT_ID` and `VITE_ENTRA_TENANT_ID`.
 5. Do not add a client secret. Client IDs are public identifiers, not credentials.
 
-`User.Read` provides `/me` profile fields and `/me/photo/$value`. Profile fields may be absent according to the user's directory data. A missing or oversized photo is treated as an optional field.
+`User.Read` provides `/me` profile fields and `/me/photos/96x96/$value`. Profile fields may be absent according to the user's directory data. A missing or oversized photo is treated as an optional field.
 
 ## Sideloading
 
@@ -67,9 +67,15 @@ Microsoft documents that `setSignatureAsync` does not support inline CSS. The te
 
 ## Images and email rendering
 
-The user's Graph photo is downloaded in memory, cropped into an actual circular PNG with transparent corners, and embedded as a Base64 data URI. The company logo is a same-origin PNG. No personal data or tokens are written to storage or logged. PNG is used because SVG is not supported in Outlook mail signatures.
+The user's Graph photo is requested in 96 × 96 size via `/me/photos/96x96/$value`, downloaded in memory, center-cropped without stretching, clipped to a circle at 256 × 256 (4× supersampling), downsampled to 64 × 64 with high-quality smoothing, and embedded as an RGBA PNG Base64 data URI. If the PNG is above the 8 KB optimization target, one bounded 5-bit then 4-bit RGB quantization pass is attempted; a photo is kept above 8 KB if it still fits the signature budget. The circular corners remain transparent. Microsoft Graph supports fixed photo sizes and recommends the `/photos` endpoint when requesting a fixed size. Photo retrieval reports only a small status category in the task pane (missing, Graph request failure, unsupported format, too large, decode failure, processing failure, or signature size limit); it never logs tokens, personal details, or image contents. A missing or unprocessable photo is omitted from the signature.
 
-Microsoft documents inline Base64 images in Outlook compose bodies, but final rendering still depends on recipient mail clients and message sanitization. External hosted images can be blocked or proxied by recipients' clients; CID attachment support involves extra attachment calls and client-specific behavior. This MVP chooses inline PNG data to keep the signature self-contained and avoid a backend. Verify image rendering and delivered message size in each target Outlook client before organization-wide use. A 30,000-character API limit and 256 KB per image-data limit are enforced.
+Avatar diagnostics show only numeric sizes: original source bytes, processed PNG bytes, Base64 characters, and final signature HTML character count. Profile photos are processed in memory and are not persisted.
+
+The company logo is resolved from the configured same-origin asset and embedded as a PNG Base64 data URI before rendering. The standalone preview and Outlook task pane share the same preparation helper. Signature rendering rejects non-embedded or oversized image sources, so generated `<img>` elements cannot contain relative paths or localhost URLs. The 30,000-character total HTML limit is enforced; if adding the avatar would exceed it, Zignero keeps the logo and contact details and omits the avatar. PNG is used because SVG is not supported in Outlook mail signatures.
+
+The prior avatar helper fetched a `data:` URL and then loaded an object URL. In the Outlook task pane, CSP permits `data:` for images but does not permit `data:` in `connect-src` or `blob:` in `img-src`, so the helper could fail before drawing the canvas and was reported as a generic processing failure. The current helper decodes Base64 data URLs locally and loads the image from an allowed `data:` URL, without creating a `blob:` URL.
+
+Microsoft documents inline Base64 images in Outlook compose bodies, but final rendering still depends on recipient mail clients and message sanitization. External hosted images can be blocked or proxied by recipients' clients; CID attachment support involves extra attachment calls and client-specific behavior. This MVP chooses inline PNG data to keep the signature self-contained and avoid a backend. Verify image rendering and delivered message size in each target Outlook client before organization-wide use. A 30,000-character API limit and 256 KB per embedded image-data limit are enforced, with a 512 KB limit on source image downloads before conversion.
 
 ## Static hosting and security
 
@@ -81,6 +87,7 @@ The production output is static files (`dist/`) and can be served over HTTPS by 
 - `npm run build` — TypeScript check and production build
 - `npm run typecheck` — strict TypeScript check
 - `npm test` — Vitest suite
+- `npm run validate:manifest` — validate `manifest.xml` with Microsoft's `office-addin-manifest` validator
 
 Automated checks do not replace sideload testing in Outlook. Confirm NAA consent, photo retrieval, insertion/replacement, and sent-message image rendering in each supported client.
 
@@ -92,7 +99,15 @@ Automated checks do not replace sideload testing in Outlook. Confirm NAA consent
 - Plain-text compose items cannot render this visual signature.
 - Hosted logo origin must be permitted by the deployment CSP. Current signature references are same-origin.
 - Email clients can alter HTML and image rendering after send.
-- Next, validate the manifest and exercise auth/insertion/image behavior in current Outlook web, new Outlook for Windows, and Outlook for Mac builds.
+
+Before organization-wide use, manually sideload and check each supported Outlook client:
+
+- Outlook on the web: NAA profile and photo retrieval, 96 × 96 source photo decoding, final 64 × 64 transparent avatar, logo and contact images, signature replacement, and rendering after sending.
+- New Outlook for Windows: taskpane startup, NAA, avatar and logo rendering, signature replacement, and sent-message image rendering.
+- Outlook for Mac: taskpane startup, NAA minimum build support, avatar and logo rendering, signature replacement, and sent-message image rendering.
+- Confirm the 30,000-character limit and the no-avatar fallback with a long profile in Outlook, since clients can sanitize HTML differently from the standalone preview.
+
+Automated canvas tests validate crop dimensions, supersampling calls, clipping, downsampling, and fallback logic. They do not prove pixel-level transparency or actual image decoding/rendering in Outlook; complete the client checks above for that.
 
 ## Microsoft documentation
 
@@ -102,3 +117,4 @@ Automated checks do not replace sideload testing in Outlook. Confirm NAA consent
 - [Get or set the body of a message](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/insert-data-in-the-body)
 - [Office.Body signature API](https://learn.microsoft.com/en-us/javascript/api/outlook/office.body)
 - [Inline Base64 images and attachments](https://learn.microsoft.com/en-us/outlook/add-ins/add-and-remove-attachments-to-an-item-in-a-compose-form)
+- [Microsoft Graph profile photo sizes and endpoint](https://learn.microsoft.com/en-us/graph/api/profilephoto-get)
