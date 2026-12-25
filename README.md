@@ -1,5 +1,7 @@
 # Zignero 0.1.2
 
+The current application/package version remains 0.1.2. The Classic Outlook HTML compatibility work is being prepared for a future 0.1.3 release.
+
 Zignero is a static Outlook add-in that creates a personalized Microsoft 365 email signature. It supports manual insertion and optional automatic insertion when a message is composed. There is no application backend.
 
 ## Compatibility
@@ -8,8 +10,14 @@ Zignero is a static Outlook add-in that creates a personalized Microsoft 365 ema
 | --- | --- |
 | Outlook Web | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
 | Outlook for Mac | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
-| New Outlook for Windows | Not yet manually tested |
-| Classic Outlook for Windows | Not yet manually tested; its JavaScript-only event runtime has no browser canvas APIs required by the current image preparation path |
+| New Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion; formatting correct |
+| Classic Outlook for Windows (Windows 11 ARM) | Manual insertion tested. Automatic insertion does not work yet. Signature formatting is close to Outlook Web after the HTML compatibility changes; contact icon alignment refinement is prepared for manual confirmation. |
+
+## Signature rendering in Classic Outlook
+
+Zignero keeps one universal signature template. The layout uses presentation tables and explicit table-cell padding instead of relying on margins on text `div` elements. Vertical spacing is specified in points, and text line heights are derived from the configured font sizes. `mso-line-height-rule:exactly` and zero Word table spacing are used where they help Classic Outlook's Word-based renderer. Contact icons are 12 × 12 pixels and their cells use middle vertical alignment with the same line height as the adjacent text. Text cells have no fixed heights, so longer contact values can wrap.
+
+Manual comparison on Outlook Web and Classic Outlook found the overall signature layout nearly identical after the spacing changes. The latest icon-cell alignment refinement still needs confirmation in Classic Outlook. These changes do not address the separate Classic Outlook automatic event-insertion issue.
 
 ## How it works
 

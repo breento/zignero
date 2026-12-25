@@ -1,13 +1,27 @@
-<div data-zignero-signature="v1" style="font-family:{{fontFamily}};color:{{textColor}};font-size:{{greetingSizePt}}pt;line-height:1.35;">
-  <div style="margin:0 0 12px 0;color:{{textColor}};font-size:{{greetingSizePt}}pt;line-height:1.35;">{{greeting}}</div>
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:{{fontFamily}};color:{{textColor}};">
+<div data-zignero-signature="v1" style="font-family:{{fontFamily}};color:{{textColor}};">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:{{fontFamily}};color:{{textColor}};">
     <tr>
-      {{avatar}}
-      <td valign="top" style="vertical-align:top;">
-        <div style="font-size:{{nameSizePt}}pt;line-height:1.35;font-weight:bold;color:{{textColor}};">{{name}}</div>
-        {{role}}
-        {{contacts}}
-        <div style="margin-top:11px;">{{logo}}</div>
+      <td style="padding:0 0 9pt 0;font-size:{{greetingSizePt}}pt;line-height:{{greetingLineHeightPt}}pt;mso-line-height-rule:exactly;">{{greeting}}</td>
+    </tr>
+    <tr>
+      <td style="padding:0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:{{fontFamily}};color:{{textColor}};">
+          <tr>
+            {{avatar}}
+            <td valign="top" style="vertical-align:top;padding:0;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:{{fontFamily}};color:{{textColor}};">
+                <tr>
+                  <td style="padding:0;font-size:{{nameSizePt}}pt;line-height:{{nameLineHeightPt}}pt;mso-line-height-rule:exactly;font-weight:bold;color:{{textColor}};">{{name}}</td>
+                </tr>
+                {{role}}
+                {{contacts}}
+                <tr>
+                  <td style="padding:8.25pt 0 0 0;">{{logo}}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
   </table>

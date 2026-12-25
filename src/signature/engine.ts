@@ -23,6 +23,7 @@ function validEmail(value: string): string | undefined {
   if (email.length > 254 || !/^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i.test(email)) return undefined;
   return email;
 }
+function lineHeightPt(fontSizePt: number): string { return (fontSizePt * 1.35).toFixed(2); }
 function formatAddress(profile: UserProfile, fallback: string): string {
   let street = profile.streetAddress?.trim() || '';
   const city = profile.city?.trim() || '';
@@ -60,17 +61,17 @@ function renderContacts(profile: UserProfile, config: OrganizationConfig): strin
   if (!entries.length) return '';
   const { typography } = config;
   const rows = entries.map(({ icon, value, href }) => {
+    const contactLineHeight = lineHeightPt(typography.contactSizePt);
     const symbol = config.contactStyle === 'icons'
       ? `<img src="${contactIconDataUri(icon)}" width="12" height="12" alt="" style="display:block;width:12px;height:12px;border:0;" />`
       : config.contactStyle === 'bullets' ? `<span style="color:${config.accentColor};font-size:${typography.contactSizePt}pt;font-weight:bold;line-height:1;">&#8226;</span>` : '';
-    // A small top inset aligns the icon to the first line while subsequent wrapped lines stay in the text cell.
-    const marker = symbol ? `<td width="18" valign="top" style="width:18px;padding:3px 6px 3px 0;vertical-align:top;">${symbol}</td>` : '';
+    const marker = symbol ? `<td width="18" valign="middle" style="width:18px;padding:0 4.5pt 2.25pt 0;vertical-align:middle;font-size:${typography.contactSizePt}pt;line-height:${contactLineHeight}pt;mso-line-height-rule:exactly;">${symbol}</td>` : '';
     const text = href
       ? `<a href="${escapeHtml(href)}" style="color:${config.accentColor};text-decoration:none;word-break:break-all;overflow-wrap:anywhere;">${escapeHtml(value)}</a>`
       : `<span style="word-break:break-all;overflow-wrap:anywhere;">${escapeHtml(value)}</span>`;
-    return `<tr>${marker}<td valign="top" style="padding:0 0 3px 0;vertical-align:top;font-size:${typography.contactSizePt}pt;line-height:1.35;">${text}</td></tr>`;
+    return `<tr>${marker}<td valign="middle" style="padding:0 0 2.25pt 0;vertical-align:middle;font-size:${typography.contactSizePt}pt;line-height:${contactLineHeight}pt;mso-line-height-rule:exactly;">${text}</td></tr>`;
   }).join('');
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px;border-collapse:collapse;font-family:${fontStack(typography.fontFamily)};font-size:${typography.contactSizePt}pt;line-height:1.35;">${rows}</table>`;
+  return `<tr><td style="padding:6pt 0 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:${fontStack(typography.fontFamily)};font-size:${typography.contactSizePt}pt;">${rows}</table></td></tr>`;
 }
 function fontStack(font: OrganizationConfig['typography']['fontFamily']): string {
   return font === 'Aptos' ? 'Aptos, Arial, sans-serif' : `${font}, Arial, sans-serif`;
@@ -81,7 +82,7 @@ export function renderSignature(profile: UserProfile, config: OrganizationConfig
   const font = fontStack(typography.fontFamily);
   const name = escapeHtml(profile.displayName || 'Your name');
   const roleText = [profile.jobTitle, profile.department].filter((value): value is string => Boolean(value?.trim())).map((value) => escapeHtml(value.trim())).join(' · ');
-  const role = roleText ? `<div style="margin-top:2px;color:${typography.secondaryTextColor};font-size:${typography.roleSizePt}pt;line-height:1.35;">${roleText}</div>` : '';
+  const role = roleText ? `<tr><td style="padding:1.5pt 0 0 0;color:${typography.secondaryTextColor};font-size:${typography.roleSizePt}pt;line-height:${lineHeightPt(typography.roleSizePt)}pt;mso-line-height-rule:exactly;">${roleText}</td></tr>` : '';
   const contacts = renderContacts(profile, config);
   const avatar = profile.photoDataUrl ? `<td valign="top" style="vertical-align:top;padding:1px 14px 0 0;"><img src="${imageSource(profile.photoDataUrl)}" width="${config.avatarWidth}" height="${config.avatarHeight}" alt="Profile photo" style="display:block;width:${config.avatarWidth}px;height:${config.avatarHeight}px;border:0;" /></td>` : '';
   const logoImage = `<img src="${escapeHtml(imageSource(config.logo))}" width="${config.logoWidth}" height="${config.logoHeight}" alt="${escapeHtml(config.organizationName)}" style="display:block;width:${config.logoWidth}px;height:${config.logoHeight}px;border:0;" />`;
@@ -89,6 +90,7 @@ export function renderSignature(profile: UserProfile, config: OrganizationConfig
   const values: Record<string, string> = {
     greeting: escapeHtml(config.defaultGreeting), name, role, contacts, avatar, logo,
     fontFamily: font, greetingSizePt: String(typography.greetingSizePt), nameSizePt: String(typography.nameSizePt),
+    greetingLineHeightPt: lineHeightPt(typography.greetingSizePt), nameLineHeightPt: lineHeightPt(typography.nameSizePt),
     textColor: typography.textColor, secondaryTextColor: typography.secondaryTextColor
   };
   // Use a callback so replacement data containing `$&` or `$'` stays literal.

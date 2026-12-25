@@ -137,11 +137,27 @@ describe('signature engine', () => {
     expect(html).toContain('font-family:Calibri, Arial, sans-serif');
     expect(html).toContain('font-size:11pt'); expect(html).toContain('font-size:13pt'); expect(html).toContain('font-size:9pt');
     expect(html).toContain('Engineer · Infrastructure');
-    expect(html).toContain('width="18" valign="top" style="width:18px;padding:3px 6px 3px 0;vertical-align:top;"');
+    expect(html).toContain('width="18" valign="middle" style="width:18px;padding:0 4.5pt 2.25pt 0;vertical-align:middle;font-size:10pt;line-height:13.50pt;mso-line-height-rule:exactly;"');
+    expect(html).toContain('valign="middle" style="padding:0 0 2.25pt 0;vertical-align:middle;font-size:10pt;line-height:13.50pt;mso-line-height-rule:exactly;"');
+    expect(html).toContain('line-height:14.85pt;mso-line-height-rule:exactly');
+    expect(html).toContain('line-height:17.55pt;mso-line-height-rule:exactly');
+    expect(html).toContain('line-height:12.15pt;mso-line-height-rule:exactly');
     expect(html).toContain('overflow-wrap:anywhere');
     expect(html).toContain('Taylor $&amp; $&#39;');
     expect(renderSignature({ displayName: 'Name {{literal}}' }, renderConfig)).toContain('Name {{literal}}');
     expect(() => renderSignature({ displayName: 'Pat' }, renderConfig, '{{unknown}}')).toThrow(/placeholder/);
+  });
+  it('uses compact Word-friendly table spacing without fixed text-cell heights', () => {
+    const html = renderSignature({ displayName: 'Taylor', jobTitle: 'Engineer', email: 'taylor@example.test' }, renderConfig);
+    expect(html).toContain('padding:0 0 9pt 0;font-size:12pt;line-height:16.20pt;mso-line-height-rule:exactly');
+    expect(html).toContain('padding:1.5pt 0 0 0;color:');
+    expect(html).toContain('padding:6pt 0 0 0;');
+    expect(html).toContain('padding:8.25pt 0 0 0;');
+    expect(html).toContain('mso-table-lspace:0pt;mso-table-rspace:0pt');
+    expect(html).not.toContain('margin:');
+    expect(html).not.toMatch(/<(?:tr|td)\b[^>]*\bheight=/i);
+    expect(html.match(/<td\b[^>]*>/gi)?.every((cell) => !/\bheight=|(?:^|;)\s*height:/i.test(cell))).toBe(true);
+    expect(html.length).toBeLessThanOrEqual(30_000);
   });
   it('omits an optional website and validates mailto data without double escaping', () => {
     const config = { ...validateConfig({ ...defaultConfig, website: undefined }), logo: contactIconDataUri('website') };
