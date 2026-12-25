@@ -1,4 +1,7 @@
 node_modules/
 dist/
-.env.local
+publish/
+public/launch-event.js
+.env*
+!.env.example
 *.log

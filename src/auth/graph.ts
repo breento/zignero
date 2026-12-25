@@ -12,12 +12,25 @@ async function getApp(): Promise<IPublicClientApplication> {
   msalApp ??= await createNestablePublicClientApplication({ auth: { clientId, authority: `https://login.microsoftonline.com/${tenantId}`, redirectUri: `brk-multihub://${location.host}` } });
   return msalApp;
 }
-async function getToken(): Promise<string> {
-  const app = await getApp();
-  const accounts = app.getAllAccounts();
-  const request = { scopes: ['User.Read'], ...(accounts[0] ? { account: accounts[0] } : {}) };
-  try { const result = await app.acquireTokenSilent(request); return result.accessToken; }
-  catch { const result = await app.acquireTokenPopup(request); return result.accessToken; }
+async function getToken(allowInteraction = true, onSilentAuth?: (state: 'started' | 'completed' | 'failed') => void): Promise<string> {
+  onSilentAuth?.('started');
+  let app: IPublicClientApplication | undefined;
+  try {
+    app = await getApp();
+    const accounts = app.getAllAccounts();
+    const request = { scopes: ['User.Read'], ...(accounts[0] ? { account: accounts[0] } : {}) };
+    const result = await app.acquireTokenSilent(request);
+    onSilentAuth?.('completed');
+    return result.accessToken;
+  }
+  catch (error) {
+    onSilentAuth?.('failed');
+    if (!allowInteraction) throw error;
+    app ??= await getApp();
+    const accounts = app.getAllAccounts();
+    const request = { scopes: ['User.Read'], ...(accounts[0] ? { account: accounts[0] } : {}) };
+    const result = await app.acquireTokenPopup(request); return result.accessToken;
+  }
 }
 async function fetchPhoto(token: string): Promise<{ photoDataUrl?: string; diagnostic: PhotoDiagnostic }> {
   let response: Response;
@@ -34,8 +47,8 @@ async function fetchPhoto(token: string): Promise<{ photoDataUrl?: string; diagn
   try { return { photoDataUrl: await blobToDataUrl(blob), diagnostic: 'available' }; }
   catch { return { diagnostic: 'graph-request-failed' }; }
 }
-export async function fetchProfile(): Promise<GraphProfileResult> {
-  const token = await getToken();
+export async function fetchProfile(options: { allowInteraction?: boolean; onSilentAuth?: (state: 'started' | 'completed' | 'failed') => void } = {}): Promise<GraphProfileResult> {
+  const token = await getToken(options.allowInteraction !== false, options.onSilentAuth);
   const response = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,jobTitle,department,companyName,mail,userPrincipalName,businessPhones,mobilePhone,officeLocation,streetAddress,postalCode,city', { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(response.status === 403 ? 'Microsoft Graph denied profile access. Check User.Read consent.' : `Microsoft Graph profile request failed (${response.status}).`);
   const raw = await response.json() as Record<string, unknown>;

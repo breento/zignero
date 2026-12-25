@@ -1,14 +1,19 @@
 {
   "name": "zignero",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "predev": "npm run build:event:dev",
+    "build:event:dev": "vite build --config vite.event.config.ts --mode development --outDir public",
+    "build": "tsc --noEmit && vite build && vite build --config vite.event.config.ts",
+    "build:oracle": "npm run typecheck && vite build --base=/zignero/ && vite build --config vite.event.config.ts --base=/zignero/ && node scripts/prepare-oracle.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "validate:manifest": "office-addin-manifest validate manifest.xml"
+    "validate:manifest": "office-addin-manifest validate manifest.xml && office-addin-manifest validate manifest-oracle.xml",
+    "validate:troubleshooting": "office-addin-manifest validate manifest-diagnostic.xml && office-addin-manifest validate manifest-diagnostic-external.xml && office-addin-manifest validate manifest-microsoft-reference.xml && office-addin-manifest validate manifest-microsoft-reference-external.xml",
+    "audit": "npm audit"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.27.0"

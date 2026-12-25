@@ -29,6 +29,9 @@ describe('signature engine', () => {
     expect(validateUrl('/assets/logo.png', true)).toBe('/assets/logo.png');
     expect(() => validateUrl('javascript:alert(1)')).toThrow();
     expect(() => validateUrl('//evil.test/a', true)).toThrow();
+    expect(() => validateUrl('/\\\\evil.test/logo.png', true)).toThrow();
+    expect(() => validateUrl('https:\\evil.test/logo.png', true)).toThrow();
+    expect(() => validateUrl('/%2f%2fevil.test/logo.png', true)).toThrow();
   });
   it('rejects oversized image data and HTML', () => {
     expect(() => renderSignature({ ...base, photoDataUrl: `data:image/png;base64,${'A'.repeat(260_000)}` }, renderConfig)).toThrow(/embedded PNG/);
@@ -117,6 +120,36 @@ describe('signature engine', () => {
     const { contactStyle: _style, accentColor: _accent, ...legacy } = defaultConfig;
     expect(validateConfig(legacy).contactStyle).toBe('icons');
     expect(validateConfig({ ...legacy, primaryColor: '#123456' }).accentColor).toBe('#123456');
+  });
+  it('uses backward-compatible typography and insertion defaults and validates overrides', () => {
+    const { typography: _typography, insertion: _insertion, debug: _debug, ...legacy } = defaultConfig;
+    expect(validateConfig(legacy).typography).toEqual(defaultConfig.typography);
+    expect(validateConfig(legacy).insertion.automatic).toBe(false);
+    expect(validateConfig(legacy).debug).toBe(false);
+    expect(validateConfig({ ...legacy, typography: { ...defaultConfig.typography, fontFamily: 'Calibri', contactSizePt: 11 } }).typography.contactSizePt).toBe(11);
+    expect(() => validateConfig({ ...legacy, typography: { ...defaultConfig.typography, fontFamily: 'Comic Sans' } })).toThrow(/font/);
+    expect(() => validateConfig({ ...legacy, typography: { ...defaultConfig.typography, nameSizePt: 30 } })).toThrow(/size/);
+    expect(() => validateConfig({ ...legacy, typography: { ...defaultConfig.typography, textColor: 'red' } })).toThrow(/color/);
+    expect(() => validateConfig({ ...legacy, insertion: { automatic: 'yes' } })).toThrow(/insertion setting/);
+  });
+  it('renders configured typography and email-safe aligned contact rows', () => {
+    const html = renderSignature({ displayName: 'Taylor $& $\'', jobTitle: 'Engineer', department: 'Infrastructure', email: 'taylor@example.test' }, { ...renderConfig, typography: { ...defaultConfig.typography, fontFamily: 'Calibri', greetingSizePt: 11, nameSizePt: 13, roleSizePt: 9, contactSizePt: 10 } });
+    expect(html).toContain('font-family:Calibri, Arial, sans-serif');
+    expect(html).toContain('font-size:11pt'); expect(html).toContain('font-size:13pt'); expect(html).toContain('font-size:9pt');
+    expect(html).toContain('Engineer · Infrastructure');
+    expect(html).toContain('width="18" valign="top" style="width:18px;padding:3px 6px 3px 0;vertical-align:top;"');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).toContain('Taylor $&amp; $&#39;');
+    expect(renderSignature({ displayName: 'Name {{literal}}' }, renderConfig)).toContain('Name {{literal}}');
+    expect(() => renderSignature({ displayName: 'Pat' }, renderConfig, '{{unknown}}')).toThrow(/placeholder/);
+  });
+  it('omits an optional website and validates mailto data without double escaping', () => {
+    const config = { ...validateConfig({ ...defaultConfig, website: undefined }), logo: contactIconDataUri('website') };
+    const html = renderSignature({ displayName: 'Pat', email: 'pat+tag@example.test' }, config);
+    expect(html).toContain('mailto:pat%2Btag@example.test');
+    expect(html).toContain('pat+tag@example.test');
+    expect(html).not.toContain('northstar.example');
+    expect(renderSignature({ displayName: 'Pat', email: 'bad <x>@example.test' }, config)).not.toContain('mailto:');
   });
   it('renders the five ordered contact types in all supported styles', () => {
     const profile: UserProfile = { displayName: 'Pat', businessPhones: ['+31 10 555 0180'], mobilePhone: '+31 6 1234 5678', email: 'pat@example.test', streetAddress: '1 Main Street', postalCode: '3011 AA', city: 'Rotterdam' };

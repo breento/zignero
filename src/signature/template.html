@@ -1,10 +1,10 @@
-<div data-zignero-signature="v1" style="font-family:Arial,Helvetica,sans-serif;color:#26363d;font-size:12px;line-height:1.35;">
-  <div style="margin:0 0 10px 0;color:#26363d;">{{greeting}}</div>
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<div data-zignero-signature="v1" style="font-family:{{fontFamily}};color:{{textColor}};font-size:{{greetingSizePt}}pt;line-height:1.35;">
+  <div style="margin:0 0 12px 0;color:{{textColor}};font-size:{{greetingSizePt}}pt;line-height:1.35;">{{greeting}}</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:{{fontFamily}};color:{{textColor}};">
     <tr>
       {{avatar}}
-      <td style="vertical-align:top;">
-        <div style="font-size:16px;line-height:21px;font-weight:bold;color:#18313c;">{{name}}</div>
+      <td valign="top" style="vertical-align:top;">
+        <div style="font-size:{{nameSizePt}}pt;line-height:1.35;font-weight:bold;color:{{textColor}};">{{name}}</div>
         {{role}}
         {{contacts}}
         <div style="margin-top:11px;">{{logo}}</div>

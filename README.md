@@ -1,120 +1,109 @@
-# Zignero
+# Zignero 0.1.2
 
-Zignero 0.1.1 is a static Outlook add-in for generating and manually inserting a personalized Microsoft 365 email signature. It is independent of Breenzio. This MVP does not insert signatures automatically.
+Zignero is a static Outlook add-in that creates a personalized Microsoft 365 email signature. It supports manual insertion and optional automatic insertion when a message is composed. There is no application backend.
 
-## Architecture
+## Compatibility
 
-- `manifest.xml` is the Outlook add-in-only manifest. It works in Outlook on the web, new Outlook for Windows, and Outlook for Mac; Microsoft's unified manifest is not currently supported on Mac.
-- `src/auth/graph.ts` uses MSAL.js Nested App Authentication (NAA) and Microsoft Graph delegated access. The only Graph permission is `User.Read`.
-- `src/signature/` contains the profile/config types, validated JSON settings, HTML template, circular PNG processing, and a renderer with no Office.js dependency.
-- `src/outlook/insert.ts` checks the message format and uses the signature-specific `setSignatureAsync` API. It replaces the existing signature while leaving the rest of the message intact.
-- `preview.html` uses the same renderer with fictional profiles and needs no sign-in.
+| Outlook client | Status |
+| --- | --- |
+| Outlook Web | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
+| Outlook for Mac | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
+| New Outlook for Windows | Not yet manually tested |
+| Classic Outlook for Windows | Not yet manually tested; its JavaScript-only event runtime has no browser canvas APIs required by the current image preparation path |
 
-## Requirements and client support
+## How it works
 
-Supported targets are Outlook on the web, new Outlook for Windows, and Outlook for Mac. NAA 1.1 is currently supported in Outlook web, Outlook for Windows (Microsoft 365 build 18025.20000 or later), and Outlook for Mac 16.89 (24090815) or later. Outlook.com and Gmail mailboxes do not support NAA for Outlook add-ins. The add-in checks NAA at runtime and reports an update requirement; it does not use a legacy auth fallback.
+- The task pane and event runtime are static HTML and JavaScript. Vite bundles the TypeScript application and the event runtime as an IIFE.
+- Office.js is loaded from Microsoft's CDN. MSAL.js uses Nested App Authentication (NAA) to get a delegated token; the browser calls Microsoft Graph directly for the user's profile and optional photo.
+- The only Graph permission is delegated `User.Read`. No client secret, backend, or authentication fallback is used.
+- The HTML signature template is rendered from validated `public/config.json` settings. Profile fields are HTML-escaped and links and image URLs are validated.
+- The logo and profile photo are converted to embedded PNG data. The renderer enforces the 30,000-character signature limit and the image-size limits.
+- Manual insertion uses Outlook's `setSignatureAsync`. Automatic insertion is controlled by `insertion.automatic`, `newMessages`, `replies`, and `forwards` in the organization config. The checked-in Oracle test config enables all three compose types. The code fallback remains disabled if insertion settings are missing.
 
-`setSignatureAsync` is Mailbox requirement set 1.10. Zignero checks that API before insertion and reports when the current build does not provide it. It is limited to 30,000 characters, works on message compose items in Outlook web and new Outlook for Windows, and may not support every compose item behavior equally on every client. Insertion checks HTML format first. The signature API replaces the current signature, so repeated use updates it without stacking duplicates and preserves message text outside the signature.
+## Event runtime initialization
+
+The runtime registers `onNewMessageComposeHandler` synchronously with `Office.actions.associate()`, then calls `Office.onReady()` explicitly. In the Outlook runtime investigation, registration completed and logged successfully without that explicit readiness call, but Outlook did not invoke the compose handler. Adding `Office.onReady()` immediately after registration made the event arrive. Keep this order: registration first, readiness call second. Initialization failures are caught and logged by generic category; they do not prevent the event handler's `finally` block from calling `event.completed()`.
+
+Startup and event boundary logs contain only generic status text. More detailed progress logs are enabled by `debug: true`; failures log only a stage and category. Tokens, profile values, Graph response bodies, photos, and signature HTML are never logged. Debug defaults to `false`.
 
 ## Local development
 
-Use a current Node.js LTS and npm.
+Use a current Node.js LTS and npm. Set the public Entra application and tenant IDs in a local `.env.local` file:
 
 ```sh
+cp .env.example .env.local
+# Set VITE_ENTRA_CLIENT_ID and VITE_ENTRA_TENANT_ID in .env.local
 npm install
 npx office-addin-dev-certs install
 npm run dev
 ```
 
-Outlook requires the add-in website to use HTTPS and trust its development certificate. `office-addin-dev-certs` creates and installs a local development certificate; approve its OS trust prompt. The Vite server then uses that certificate at `https://localhost:3001`. Update the same origin in `manifest.xml` and the Entra redirect URI if you use another port or hostname. The host-provided Office.js library is loaded from Microsoft's CDN.
+The local origin is `https://localhost:3001`. Sideload `manifest.xml` using Outlook's custom add-in UI. `.env.local` is ignored by Git; the IDs are public SPA identifiers, not credentials.
 
-The standalone preview is available at `https://localhost:3001/preview.html`. It offers complete, sparse, and long-text fictional profiles, an immediate contact-style selector, and a narrow task-pane width toggle. Preview controls affect only the current preview; they do not write to `public/config.json`.
+## Entra and NAA
 
-## Entra ID app registration
+Use the existing Entra SPA app registration and keep the client ID and tenant ID in `.env.local` for local builds. Add these SPA redirect URIs:
 
-1. Register a single-page application in Microsoft Entra ID for your tenant (single-tenant is recommended for an organization-owned deployment).
-2. Add the SPA redirect URI `brk-multihub://localhost:3001` (replace the host/port with the add-in origin). This is the NAA broker redirect.
-3. Add Microsoft Graph **delegated** permission `User.Read`. Grant tenant consent if your organization requires admin consent.
-4. Copy `.env.example` to `.env.local` and set `VITE_ENTRA_CLIENT_ID` and `VITE_ENTRA_TENANT_ID`.
-5. Do not add a client secret. Client IDs are public identifiers, not credentials.
-
-`User.Read` provides `/me` profile fields and `/me/photos/96x96/$value`. Profile fields may be absent according to the user's directory data. A missing or oversized photo is treated as an optional field.
-
-## Sideloading
-
-For Outlook on the web and new Outlook for Windows, use the Outlook add-ins management UI: **Get Add-ins / My add-ins / Add a custom add-in / Add from file**, then select `manifest.xml`. For Outlook for Mac, use **Tools > Add-ins** (or **Get Add-ins > My add-ins**) and add the manifest if custom add-ins are enabled by the tenant. Microsoft 365 admin policy may block user sideloading. Keep the Vite HTTPS server running while using the development manifest.
-
-The manifest is compose-only and exposes one task pane button. It does not declare event-based activation or automatic insertion.
-
-## Organization configuration and template
-
-Edit `public/config.json` for organization name, website, fallback address, logo path, accent color, contact style, greeting, template key, and image dimensions. Use fictional examples in source control. The config validator accepts HTTPS website URLs, same-origin asset paths, six-digit hex colors, and image dimensions from 16 to 512 pixels. Existing config files without `contactStyle` default to `icons`; old `primaryColor` values are accepted when `accentColor` is absent.
-
-```json
-{
-  "contactStyle": "icons",
-  "accentColor": "#526E7B"
-}
+```text
+brk-multihub://localhost:3001
+brk-multihub://static.onbreento.nl
 ```
 
-Supported contact styles are `icons`, `bullets`, and `none`. The default template uses a 64 × 64 px avatar, 14 px avatar-to-text gap, 16 px bold name, 13 px role and contact text, and a 150 px logo (43 px high to preserve its ratio). Contacts appear as business phone, mobile phone, email, organization website, then postal address. Duplicate phone numbers are removed; `officeLocation` is not used as a postal address. The configured organization address is used when directory address fields are empty.
+NAA uses the origin only: the Oracle redirect has no `/zignero/` path. Keep the existing delegated Microsoft Graph `User.Read` permission and grant tenant consent if the organization requires it. Do not configure a client secret. The production build embeds the public client and tenant IDs into its JavaScript bundle.
 
-The five contact symbols are small (12 × 12 px), monochrome PNG data URIs stored with the signature engine. They are recognizable handset, mobile, envelope, globe, and map-pin shapes. This avoids emoji font variance and external image requests; the five icon payloads add well under 2 KB. Their neutral ink color is fixed to `#526E7B` for reliable static PNG rendering. The configured accent color is used for bullet mode and link text. PNG data URIs are supported for Outlook body content, but clients may sanitize or alter images; verify them in Outlook and received messages.
+For event-runtime SSO/NAA, the origin-root file `/.well-known/microsoft-officeaddins-allowed.json` must list the exact event JavaScript URL. The Oracle build prepares `publish/origin-root/.well-known/microsoft-officeaddins-allowed.json` with only:
 
-Edit `src/signature/template.html` for the email-safe markup. Keep table layout and inline CSS for broad mail compatibility. User data is HTML-escaped. `src/signature/engine.ts` can also be used from a browser or another host without Office.js.
+```text
+https://static.onbreento.nl/zignero/launch-event.js
+```
 
-Microsoft documents that `setSignatureAsync` does not support inline CSS. The template's browser preview retains its intended appearance, while Outlook may discard some styling when the API inserts the signature. The task pane uses this API because its signature-specific replace behavior prevents duplicates and preserves surrounding draft content. Confirm the result in real Outlook builds; a future alternative using cursor insertion would preserve inline CSS but cannot guarantee duplicate-free insertion without risking the user's selection or body content.
+The file belongs at the webroot origin (`/srv/www/static.onbreento.nl/public/.well-known/`), not under `/zignero/`. The localhost file under `public/.well-known/` remains for development.
 
-## Images and email rendering
+## Build and Oracle publication
 
-The user's Graph photo is requested in 96 × 96 size via `/me/photos/96x96/$value`, downloaded in memory, center-cropped without stretching, clipped to a circle at 256 × 256 (4× supersampling), downsampled to 64 × 64 with high-quality smoothing, and embedded as an RGBA PNG Base64 data URI. If the PNG is above the 8 KB optimization target, one bounded 5-bit then 4-bit RGB quantization pass is attempted; a photo is kept above 8 KB if it still fits the signature budget. The circular corners remain transparent. Microsoft Graph supports fixed photo sizes and recommends the `/photos` endpoint when requesting a fixed size. Photo retrieval reports only a small status category in the task pane (missing, Graph request failure, unsupported format, too large, decode failure, processing failure, or signature size limit); it never logs tokens, personal details, or image contents. A missing or unprocessable photo is omitted from the signature.
+Run the checks and ordinary production build with:
 
-Avatar diagnostics show only numeric sizes: original source bytes, processed PNG bytes, Base64 characters, and final signature HTML character count. Profile photos are processed in memory and are not persisted.
+```sh
+npm test
+npm run typecheck
+npm run build
+npm run validate:manifest
+npm run validate:troubleshooting
+npm audit
+```
 
-The company logo is resolved from the configured same-origin asset and embedded as a PNG Base64 data URI before rendering. The standalone preview and Outlook task pane share the same preparation helper. Signature rendering rejects non-embedded or oversized image sources, so generated `<img>` elements cannot contain relative paths or localhost URLs. The 30,000-character total HTML limit is enforced; if adding the avatar would exceed it, Zignero keeps the logo and contact details and omits the avatar. PNG is used because SVG is not supported in Outlook mail signatures.
+`npm run build:oracle` builds the regular add-in with Vite base `/zignero/`, then prepares a filtered static publication in `publish/zignero/`. It includes only the task pane, event runtime, required bundles, logo, icons, and config. It does not include the diagnostic probe or Microsoft reference sample. It replaces only `publish/zignero/` and leaves `publish/diagnostics/` and `publish/microsoft-reference/` intact. The generated `publish/` directory and `dist/` are ignored by Git.
 
-The prior avatar helper fetched a `data:` URL and then loaded an object URL. In the Outlook task pane, CSP permits `data:` for images but does not permit `data:` in `connect-src` or `blob:` in `img-src`, so the helper could fail before drawing the canvas and was reported as a generic processing failure. The current helper decodes Base64 data URLs locally and loads the image from an allowed `data:` URL, without creating a `blob:` URL.
+```sh
+npm run build:oracle
+npx office-addin-manifest validate manifest-oracle.xml
+```
 
-Microsoft documents inline Base64 images in Outlook compose bodies, but final rendering still depends on recipient mail clients and message sanitization. External hosted images can be blocked or proxied by recipients' clients; CID attachment support involves extra attachment calls and client-specific behavior. This MVP chooses inline PNG data to keep the signature self-contained and avoid a backend. Verify image rendering and delivered message size in each target Outlook client before organization-wide use. A 30,000-character API limit and 256 KB per embedded image-data limit are enforced, with a 512 KB limit on source image downloads before conversion.
+The Oracle URLs use `https://static.onbreento.nl/zignero/`. Vite's `/zignero/` base is used for application bundles and config fetches; `launch-event.html` uses a relative `launch-event.js` path. The publication config points the logo to `/zignero/assets/logo.png`.
 
-## Static hosting and security
+To copy the prepared files to Oracle from the repository root, stage with SCP and then copy with sudo. These commands do not remove other files or sibling publications:
 
-The production output is static files (`dist/`) and can be served over HTTPS by a generic static host. NAA uses the public SPA client directly; Microsoft Graph calls are made from the task pane, so there is no verified backend requirement. A production deployment must register its HTTPS origin and `brk-multihub://<host>` redirect with Entra ID and update manifest URLs. CSP allows only the app origin, Microsoft Office.js, Entra ID, Graph, and inline styles required by rendered email preview. There is no telemetry.
+```sh
+ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'mkdir -p /tmp/zignero-v012'
+scp -i ~/.ssh/oracle-ed25519 -r ./publish/zignero ubuntu@10.0.3.132:/tmp/zignero-v012/
+scp -i ~/.ssh/oracle-ed25519 ./publish/origin-root/.well-known/microsoft-officeaddins-allowed.json ubuntu@10.0.3.132:/tmp/zignero-v012/microsoft-officeaddins-allowed.json
+ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'sudo install -d /srv/www/static.onbreento.nl/public/zignero /srv/www/static.onbreento.nl/public/.well-known && sudo cp -a /tmp/zignero-v012/zignero/. /srv/www/static.onbreento.nl/public/zignero/ && sudo cp -a /tmp/zignero-v012/microsoft-officeaddins-allowed.json /srv/www/static.onbreento.nl/public/.well-known/microsoft-officeaddins-allowed.json'
+```
 
-## Commands
+Sideload `manifest-oracle.xml` to test the hosted app. It keeps the established Oracle-test GUID. `manifest.xml` keeps the regular add-in GUID and localhost URLs. The Oracle test URL is internal-only behind the existing Caddy and Traefik setup; this release procedure does not change that infrastructure. For organization-wide use, central deployment through the Microsoft 365 admin center remains the production option for event-based activation.
 
-- `npm run dev` — local Vite development server
-- `npm run build` — TypeScript check and production build
-- `npm run typecheck` — strict TypeScript check
-- `npm test` — Vitest suite
-- `npm run validate:manifest` — validate `manifest.xml` with Microsoft's `office-addin-manifest` validator
+## Security and configuration
 
-Automated checks do not replace sideload testing in Outlook. Confirm NAA consent, photo retrieval, insertion/replacement, and sent-message image rendering in each supported client.
+- `index.html` and `public/launch-event.html` keep a restrictive CSP. It allows only the app origin, Office.js, the required Microsoft Ajax host, Graph, and Entra endpoints used by the app.
+- NAA is silent in the event runtime. If authentication is unavailable, the handler logs a generic category and completes; the task pane retains its interactive sign-in path.
+- `public/config.json` contains organization settings and no credentials. Keep `debug` false in releases. Its `insertion.automatic` value is true for the current Oracle test config.
+- Profile fields are escaped before HTML rendering. Website and image URLs are HTTPS or same-origin paths. Images are processed in memory and embedded; no photo or profile content is persisted.
+- Do not commit `.env.local`, generated `dist/` or `publish/` files, tokens, or user profile data.
 
-## Known limitations and next steps
+## Troubleshooting resources
 
-- The Entra app registration and tenant consent must be supplied by the organization.
-- NAA and `setSignatureAsync` have minimum Outlook versions; older clients receive an actionable unsupported message.
-- `setSignatureAsync` does not support inline CSS, which can reduce styling fidelity in the composed message.
-- Plain-text compose items cannot render this visual signature.
-- Hosted logo origin must be permitted by the deployment CSP. Current signature references are same-origin.
-- Email clients can alter HTML and image rendering after send.
+The minimum probe (`manifest-diagnostic*.xml`, `public/diagnostics/`) and the Microsoft Set Signature reference (`manifest-microsoft-reference*.xml`, `public/microsoft-reference/`) are separate troubleshooting tools. They are excluded from `publish/zignero/`. Microsoft sample files remain byte-for-byte unchanged and retain their upstream MIT license and attribution in `MICROSOFT-REFERENCE-TEST.md`.
 
-Before organization-wide use, manually sideload and check each supported Outlook client:
+If the event runtime starts but the compose handler does not run, verify the installed manifest and the runtime requests, then check the `Office.actions.associate()` / `Office.onReady()` order in the event bundle. `event.completed()` is called in `finally` on every handler path. Remove and re-sideload after manifest changes; refresh Outlook after static file changes. The diagnostic notification probe is separate from dispatch: its `Notification failed` log indicates a synchronous notification API exception, and that probe does not affect the production handler.
 
-- Outlook on the web: NAA profile and photo retrieval, 96 × 96 source photo decoding, final 64 × 64 transparent avatar, logo and contact images, signature replacement, and rendering after sending.
-- New Outlook for Windows: taskpane startup, NAA, avatar and logo rendering, signature replacement, and sent-message image rendering.
-- Outlook for Mac: taskpane startup, NAA minimum build support, avatar and logo rendering, signature replacement, and sent-message image rendering.
-- Confirm the 30,000-character limit and the no-avatar fallback with a long profile in Outlook, since clients can sanitize HTML differently from the standalone preview.
-
-Automated canvas tests validate crop dimensions, supersampling calls, clipping, downsampling, and fallback logic. They do not prove pixel-level transparency or actual image decoding/rendering in Outlook; complete the client checks above for that.
-
-## Microsoft documentation
-
-- [Outlook add-in support on Mac and unified manifest](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/compare-outlook-add-in-support-in-outlook-for-mac)
-- [Nested App Authentication requirement set](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/common/nested-app-auth-requirement-sets)
-- [Authentication options for Outlook add-ins](https://learn.microsoft.com/en-us/outlook/add-ins/authentication)
-- [Get or set the body of a message](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/insert-data-in-the-body)
-- [Office.Body signature API](https://learn.microsoft.com/en-us/javascript/api/outlook/office.body)
-- [Inline Base64 images and attachments](https://learn.microsoft.com/en-us/outlook/add-ins/add-and-remove-attachments-to-an-item-in-a-compose-form)
-- [Microsoft Graph profile photo sizes and endpoint](https://learn.microsoft.com/en-us/graph/api/profilephoto-get)
+See [Microsoft event-based activation guidance](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/event-based-activation), [NAA configuration](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/create-sso-office-add-ins-aspnet?view=outlook-js-1.2), and [event SSO allowlist guidance](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/use-sso-in-event-based-activation).

@@ -10,5 +10,21 @@
   "avatarWidth": 64,
   "avatarHeight": 64,
   "logoWidth": 150,
-  "logoHeight": 43
+  "logoHeight": 43,
+  "typography": {
+    "fontFamily": "Aptos",
+    "greetingSizePt": 12,
+    "nameSizePt": 12,
+    "roleSizePt": 10,
+    "contactSizePt": 10,
+    "textColor": "#26363D",
+    "secondaryTextColor": "#52666E"
+  },
+  "insertion": {
+    "automatic": true,
+    "newMessages": true,
+    "replies": true,
+    "forwards": true
+  },
+  "debug": false
 }

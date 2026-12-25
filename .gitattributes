@@ -1,0 +1,4 @@
+# Preserve the upstream Microsoft reference sample byte for byte.
+manifest-microsoft-reference.xml whitespace=-blank-at-eol
+manifest-microsoft-reference-external.xml whitespace=-blank-at-eol
+public/microsoft-reference/** whitespace=-blank-at-eol

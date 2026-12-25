@@ -1,0 +1,5 @@
+{
+  "allowed": [
+    "https://localhost:3001/launch-event.js"
+  ]
+}
