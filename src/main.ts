@@ -31,7 +31,7 @@ async function load(): Promise<void> {
   refreshButton.disabled = true; insertButton.disabled = true; status.textContent = 'Loading Microsoft 365 profile…'; statusDot.className = 'dot loading'; tell('');
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}config.json`); config = validateConfig(await response.json());
-    const graph = await fetchProfile();
+    const graph = await fetchProfile({ includePhotoDataUrl: false });
     const prepared = await prepareSignatureAssets(graph.profile, config);
     profile = prepared.profile; config = prepared.config;
     preview.innerHTML = renderSignature(profile, config); status.textContent = `Connected as ${profile.displayName}`; statusDot.className = 'dot connected';

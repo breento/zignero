@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased — v0.1.3
+## 0.1.3 — 2026-12-26
 
 - Reworked the universal signature layout to use table-cell spacing instead of text-element margins, with explicit point-based line heights derived from configured font sizes.
 - Added limited MSO line-height and table-spacing rules for Classic Outlook's Word-based renderer, without fixed text-cell heights or a client-specific template.
-- Centered contact icon and text cells vertically, removed icon-cell top padding, and kept matching line heights and compact row spacing. Manual Classic Outlook testing found a small vertical icon alignment offset remains.
-- Added browser-independent JPEG/PNG avatar processing for the JavaScript-only Classic Outlook event runtime, retaining the existing Canvas route in browser runtimes.
+- Centered contact icon and text cells vertically, removed icon-cell top padding, and kept matching line heights and compact row spacing. Manual testing found the layout acceptable in Classic Outlook and Outlook Web; client rendering is not pixel-identical.
+- Unified preview, manual insertion, and automatic insertion on the browser-independent JPEG/PNG avatar engine. Removed the legacy Canvas avatar path.
+- Added browser-independent JPEG logo conversion with the pinned JPEG and UPNG codecs. PNG logos retain their original bytes after CRC and dimension validation. WebP and GIF logo conversion keeps the existing browser Canvas path, with the established logoless fallback where Canvas is unavailable.
 - Replaced the PNG codec that required missing `TextEncoder`/`TextDecoder` globals with pinned UPNG 2.2.2 and removed the duplicate Pako 1 dependency. Added PNG chunk CRC validation to retain input integrity checking.
-- Manually tested Classic Outlook on Windows 11 ARM: automatic event activation, silent NAA, Graph profile and photo retrieval, and full automatic signature insertion with a circular transparent avatar succeeded.
-- Added regression coverage for browserless JPEG processing, PNG transparency and CRC validation, color reduction, output size, and signature insertion. Retained reproducible isolated Classic diagnostic, JPEG, and PNG probes.
-- Updated the compatibility matrix with the tested New Outlook and Classic Outlook Windows 11 ARM results. Other Windows configurations are not represented as tested.
+- Manually tested preview, manual insertion, and automatic insertion in Outlook Web, New Outlook for Windows, Classic Outlook for Windows, and Outlook for Mac.
+- Retained regression coverage for browserless JPEG processing, PNG transparency and CRC validation, color reduction, output size, avatar and logo fallbacks, and signature insertion. Kept reproducible isolated Classic event and codec probes.
+- Documented that the tested Classic runtime lacks `TextEncoder` and `TextDecoder`, and that UPNG remains a maintenance risk requiring review before upgrades.
+- Kept native `setSignatureAsync()` for signature replacement. New Outlook and Classic Outlook exposed no reliable read-only marker for a manually edited active signature; Outlook Web and New Outlook can still append a duplicate after reinsertion. The task pane now advises users to remove an edited signature first.
 
 ## 0.1.2 — 2026-12-25
 

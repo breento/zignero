@@ -5,6 +5,8 @@ import { AVATAR_SIZE, type PhotoMetrics } from './avatar-types';
 
 const MAX_SOURCE_IMAGE_BYTES = 512_000;
 const MAX_SOURCE_PIXELS = 1_000_000;
+const MAX_LOGO_DIMENSION = 4096;
+const MAX_LOGO_PIXELS = MAX_LOGO_DIMENSION * MAX_LOGO_DIMENSION;
 const MAX_AVATAR_PNG_BYTES = 8 * 1024;
 const SAMPLE_GRID = 4;
 const DATA_URI = /^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/]+={0,2})$/i;
@@ -99,6 +101,15 @@ function validatePngChunks(bytes: Uint8Array): void {
     }
   }
   if (!sawHeader || !sawEnd) throw new Error('PNG is incomplete.');
+}
+
+export function validatePngImage(bytes: Uint8Array, maxDimension = MAX_LOGO_DIMENSION): { width: number; height: number } {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 33 || signature.some((value, index) => bytes[index] !== value)) throw new Error('PNG signature is invalid.');
+  const header = readPngHeader(bytes);
+  if (!header.width || !header.height || header.width > maxDimension || header.height > maxDimension) throw new Error('PNG dimensions exceed the image limit.');
+  validatePngChunks(bytes);
+  return { width: header.width, height: header.height };
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -259,6 +270,44 @@ function quantize(data: Uint8Array, bits: 5 | 4): Uint8Array {
 function encodeAvatarPng(data: Uint8Array): Uint8Array {
   const encoded = UPNG.encode([toArrayBuffer(data)], AVATAR_SIZE, AVATAR_SIZE, 0);
   return new Uint8Array(encoded);
+}
+
+export function convertJpegToPng(sourceBytes: Uint8Array, maxDimension = MAX_LOGO_DIMENSION): { bytes: Uint8Array; width: number; height: number } {
+  if (!(sourceBytes instanceof Uint8Array) || sourceBytes.length < 4 || sourceBytes.length > MAX_SOURCE_IMAGE_BYTES) {
+    fail(sourceBytes?.length > MAX_SOURCE_IMAGE_BYTES ? 'too-large' : 'unsupported-format', 'Photo format validated', 'JPEG input is invalid or too large.');
+  }
+  if (sourceBytes[0] !== 0xff || sourceBytes[1] !== 0xd8) fail('unsupported-format', 'Photo format validated', 'JPEG signature is invalid.');
+  const dimensions = readJpegDimensions(sourceBytes);
+  if (dimensions.width > maxDimension || dimensions.height > maxDimension || dimensions.width * dimensions.height > MAX_LOGO_PIXELS) {
+    fail('too-large', 'Photo format validated', 'JPEG dimensions exceed the image limit.');
+  }
+  let decoded: Pixels;
+  try {
+    const result = decodeJpeg(sourceBytes, {
+      formatAsRGBA: true,
+      tolerantDecoding: false,
+      allowTruncated: false,
+      maxResolutionInMP: MAX_LOGO_PIXELS / 1_000_000,
+      maxMemoryUsageInMB: 96
+    });
+    if (result.width !== dimensions.width || result.height !== dimensions.height || result.data.length !== result.width * result.height * 4) {
+      fail('image-decode-failed', 'Photo decoded', 'JPEG pixels are invalid.');
+    }
+    decoded = orientJpeg({ width: result.width, height: result.height, data: result.data }, jpegExifOrientation(result.exifBuffer));
+  } catch (error) {
+    if (error instanceof AvatarProcessingError) throw error;
+    fail('image-decode-failed', 'Photo decoded', 'JPEG could not be decoded.');
+  }
+  if (decoded.width > maxDimension || decoded.height > maxDimension || decoded.data.length !== decoded.width * decoded.height * 4) {
+    fail('too-large', 'Photo decoded', 'Oriented JPEG dimensions exceed the image limit.');
+  }
+  try {
+    const bytes = new Uint8Array(UPNG.encode([toArrayBuffer(decoded.data)], decoded.width, decoded.height, 0));
+    validatePngImage(bytes, maxDimension);
+    return { bytes, width: decoded.width, height: decoded.height };
+  } catch {
+    fail('image-encoding-failed', 'PNG encoded', 'JPEG conversion to PNG failed.');
+  }
 }
 
 export function processAvatarBytes(sourceBytes: Uint8Array, sourceMimeType: string, onStage?: StageReporter): AvatarResult {

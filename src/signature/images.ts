@@ -1,20 +1,16 @@
 import { renderSignature } from './engine';
 import { decodeBase64, encodeBase64 } from './base64';
 import type { OrganizationConfig, UserProfile } from './types';
-import { AVATAR_SIZE, type PhotoMetrics } from './avatar-types';
-import type { AvatarInput, AvatarStage } from './avatar-pixels';
+import type { PhotoMetrics } from './avatar-types';
+import { convertJpegToPng, processAvatarInput, validatePngImage, type AvatarStage } from './avatar-pixels';
 
 const MAX_SOURCE_IMAGE_BYTES = 512_000;
 const MAX_EMBEDDED_IMAGE_CHARS = 256_000;
-export { AVATAR_SIZE };
-const AVATAR_SUPERSAMPLE = 4;
-const AVATAR_TARGET_BYTES = 8 * 1024;
 export type PhotoIssue = 'not-found' | 'graph-request-failed' | 'unsupported-format' | 'too-large' | 'image-decode-failed' | 'image-processing-failed' | 'image-encoding-failed' | 'signature-size-exceeded';
-export type LogoIssue = 'logo-url-invalid' | 'logo-fetch-failed' | 'logo-http-error' | 'logo-headers-unavailable' | 'logo-content-type-invalid' | 'logo-arraybuffer-unavailable' | 'logo-body-read-failed' | 'logo-size-exceeded' | 'logo-png-invalid' | 'logo-encoding-failed' | 'logo-processing-unavailable';
-export type LogoStage = 'Logo URL resolution' | 'Logo fetch' | 'Logo HTTP response validation' | 'Logo response body read' | 'Logo PNG validation' | 'Logo browser image conversion' | 'Logo Base64 encoding' | 'Logo loaded and encoded';
+export type LogoIssue = 'logo-url-invalid' | 'logo-fetch-failed' | 'logo-http-error' | 'logo-headers-unavailable' | 'logo-content-type-invalid' | 'logo-arraybuffer-unavailable' | 'logo-body-read-failed' | 'logo-size-exceeded' | 'logo-png-invalid' | 'logo-image-invalid' | 'logo-encoding-failed' | 'logo-processing-unavailable';
+export type LogoStage = 'Logo URL resolution' | 'Logo fetch' | 'Logo HTTP response validation' | 'Logo response body read' | 'Logo PNG validation' | 'Logo image conversion' | 'Logo Base64 encoding' | 'Logo loaded and encoded';
 export interface LogoResponseDiagnostic { statusValue: string; statusType: string; okValue: string; okType: string; responseType: string }
 export interface LogoUrlDiagnostic { configuredPath: string; validatedPath: string; resolvedUrl: string; responseUrl: string; redirected: string }
-export type { PhotoMetrics } from './avatar-types';
 export interface PreparedSignatureAssets {
   profile: UserProfile;
   config: OrganizationConfig;
@@ -26,7 +22,6 @@ export interface PreparedSignatureAssets {
   signatureHtmlChars: number;
   signatureHtml: string;
 }
-export interface CropRect { sx: number; sy: number; sw: number; sh: number }
 export interface AvatarFit { profile: UserProfile; html: string; included: boolean; issue?: 'signature-size-exceeded' }
 interface ImageBytes { bytes: Uint8Array; mimeType: string }
 class LogoPreparationError extends Error {
@@ -72,13 +67,6 @@ function safeConfiguredLogoPath(value: string | undefined): string {
   return value.split(/[?#]/, 1)[0] || 'unavailable';
 }
 
-export function centerCrop(width: number, height: number): CropRect {
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) throw new Error('Image dimensions are invalid.');
-  if (width > height) return { sx: (width - height) / 2, sy: 0, sw: height, sh: height };
-  if (height > width) return { sx: 0, sy: (height - width) / 2, sw: width, sh: width };
-  return { sx: 0, sy: 0, sw: width, sh: height };
-}
-
 export function resolveImageUrl(source: string, pageUrl: string): string {
   if (source.startsWith('data:image/')) return source;
   const page = new URL(pageUrl);
@@ -99,16 +87,16 @@ export function resolveImageUrl(source: string, pageUrl: string): string {
   return resolved;
 }
 
-export function hasCanvasImageProcessing(): boolean {
+class ImagePreparationError extends Error {
+  constructor(readonly category: PhotoIssue, message: string) { super(message); }
+}
+
+function canConvertWebpOrGifLogoInBrowser(): boolean {
   try {
     if (typeof Image === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') return false;
     const canvas = document.createElement('canvas');
     return typeof canvas.getContext === 'function' && canvas.getContext('2d') !== null;
   } catch { return false; }
-}
-
-class ImagePreparationError extends Error {
-  constructor(readonly category: PhotoIssue, message: string) { super(message); }
 }
 function avatarProcessingFailure(error: unknown): { category: PhotoIssue; stage: AvatarStage } | undefined {
   if (!error || typeof error !== 'object') return undefined;
@@ -118,21 +106,6 @@ function avatarProcessingFailure(error: unknown): { category: PhotoIssue; stage:
   return categories.includes(candidate.category as PhotoIssue) && stages.includes(candidate.stage as AvatarStage)
     ? { category: candidate.category as PhotoIssue, stage: candidate.stage as AvatarStage }
     : undefined;
-}
-export function dataUriToBlob(source: string): Blob {
-  const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(source);
-  if (!match) throw new ImagePreparationError('unsupported-format', 'Embedded image data is invalid.');
-  if (match[2].length > Math.ceil(MAX_SOURCE_IMAGE_BYTES * 4 / 3) + 4) {
-    throw new ImagePreparationError('too-large', 'Source image is too large.');
-  }
-  try {
-    const bytes = decodeBase64(match[2]);
-    if (bytes.length > MAX_SOURCE_IMAGE_BYTES) throw new ImagePreparationError('too-large', 'Source image is too large.');
-    return new Blob([Uint8Array.from(bytes).buffer as ArrayBuffer], { type: match[1] });
-  } catch (error) {
-    if (error instanceof ImagePreparationError) throw error;
-    throw new ImagePreparationError('unsupported-format', 'Embedded image data is invalid.');
-  }
 }
 function parseDataUri(source: string): ImageBytes {
   const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(source);
@@ -233,7 +206,7 @@ async function sourceImage(source: string, assetBaseUrl?: string, onLogoStep?: (
 function imageDataUri(image: ImageBytes): string {
   return `data:${image.mimeType};base64,${encodeBase64(image.bytes)}`;
 }
-export function decodeImage(dataUrl: string): Promise<HTMLImageElement> {
+function decodeImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -241,47 +214,9 @@ export function decodeImage(dataUrl: string): Promise<HTMLImageElement> {
     image.src = dataUrl;
   });
 }
-function dataUrlMetrics(dataUrl: string, sourceBytes: number): PhotoMetrics {
-  const base64Chars = dataUrl.slice(dataUrl.indexOf(',') + 1).length;
-  const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0;
-  return { sourceBytes, pngBytes: Math.floor(base64Chars * 3 / 4) - padding, base64Chars };
-}
-function quantize(canvas: HTMLCanvasElement, bits: 5 | 4): void {
-  const context = canvas.getContext('2d');
-  if (!context) throw new ImagePreparationError('image-processing-failed', 'Image processing is unavailable.');
-  const image = context.getImageData(0, 0, canvas.width, canvas.height);
-  const mask = bits === 5 ? 0xf8 : 0xf0;
-  for (let i = 0; i < image.data.length; i += 4) {
-    if (image.data[i + 3] !== 0) {
-      image.data[i] &= mask; image.data[i + 1] &= mask; image.data[i + 2] &= mask;
-    }
-  }
-  context.putImageData(image, 0, 0);
-}
 function canvasDataUrl(canvas: HTMLCanvasElement): string {
   try { return canvas.toDataURL('image/png'); }
   catch { throw new ImagePreparationError('image-processing-failed', 'PNG encoding failed.'); }
-}
-export function drawCircularAvatar(
-  image: CanvasImageSource,
-  width: number,
-  height: number,
-  createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas')
-): HTMLCanvasElement {
-  const crop = centerCrop(width, height);
-  const highSize = AVATAR_SIZE * AVATAR_SUPERSAMPLE;
-  const high = createCanvas(); high.width = highSize; high.height = highSize;
-  const highContext = high.getContext('2d');
-  if (!highContext) throw new ImagePreparationError('image-processing-failed', 'High-resolution canvas is unavailable.');
-  highContext.imageSmoothingEnabled = true; highContext.imageSmoothingQuality = 'high';
-  highContext.beginPath(); highContext.arc(highSize / 2, highSize / 2, highSize / 2, 0, Math.PI * 2); highContext.clip();
-  highContext.drawImage(image, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, highSize, highSize);
-  const finalCanvas = createCanvas(); finalCanvas.width = AVATAR_SIZE; finalCanvas.height = AVATAR_SIZE;
-  const finalContext = finalCanvas.getContext('2d');
-  if (!finalContext) throw new ImagePreparationError('image-processing-failed', 'Avatar canvas is unavailable.');
-  finalContext.imageSmoothingEnabled = true; finalContext.imageSmoothingQuality = 'high';
-  finalContext.drawImage(high, 0, 0, highSize, highSize, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
-  return finalCanvas;
 }
 export function fitAvatarWithinSignatureBudget(profile: UserProfile, config: OrganizationConfig, avatarDataUrl: string): AvatarFit {
   const withoutPhoto = { ...profile, photoDataUrl: undefined, photoBytes: undefined, photoMimeType: undefined };
@@ -299,15 +234,15 @@ export function fitAvatarWithinSignatureBudget(profile: UserProfile, config: Org
 async function embeddedLogoPng(source: string | undefined, assetBaseUrl?: string, onLogoStep?: (stage: LogoStage, succeeded: boolean) => void, onLogoUrl?: (diagnostic: LogoUrlDiagnostic) => void): Promise<string> {
   if (!source) throw new LogoPreparationError('logo-url-invalid', 'Logo URL resolution', 'No usable logo URL is configured.');
   const imageBytes = await sourceImage(source, assetBaseUrl, onLogoStep, onLogoUrl);
-  onLogoStep?.('Logo PNG validation', false);
   if (imageBytes.mimeType === 'image/png') {
-    const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-    if (imageBytes.bytes.length < 24 || signature.some((byte, index) => imageBytes.bytes[index] !== byte)) {
+    onLogoStep?.('Logo PNG validation', false);
+    let dimensions: { width: number; height: number };
+    try { dimensions = validatePngImage(imageBytes.bytes); }
+    catch (error) {
+      if (error instanceof Error && error.message.includes('dimensions exceed')) throw new LogoPreparationError('logo-size-exceeded', 'Logo PNG validation', 'Logo dimensions exceed the image limit.');
       throw new LogoPreparationError('logo-png-invalid', 'Logo PNG validation', 'Logo PNG data is invalid.');
     }
-    const width = ((imageBytes.bytes[16] << 24) | (imageBytes.bytes[17] << 16) | (imageBytes.bytes[18] << 8) | imageBytes.bytes[19]) >>> 0;
-    const height = ((imageBytes.bytes[20] << 24) | (imageBytes.bytes[21] << 16) | (imageBytes.bytes[22] << 8) | imageBytes.bytes[23]) >>> 0;
-    if (!width || !height || width > 4096 || height > 4096) throw new LogoPreparationError('logo-size-exceeded', 'Logo PNG validation', 'Logo dimensions exceed the image limit.');
+    if (!dimensions.width || !dimensions.height) throw new LogoPreparationError('logo-size-exceeded', 'Logo PNG validation', 'Logo dimensions exceed the image limit.');
     onLogoStep?.('Logo PNG validation', true);
     onLogoStep?.('Logo Base64 encoding', false);
     let dataUrl: string;
@@ -318,51 +253,47 @@ async function embeddedLogoPng(source: string | undefined, assetBaseUrl?: string
     onLogoStep?.('Logo loaded and encoded', true);
     return dataUrl;
   }
-  onLogoStep?.('Logo browser image conversion', false);
-  if (!hasCanvasImageProcessing()) throw new LogoPreparationError('logo-processing-unavailable', 'Logo browser image conversion', 'A non-PNG logo requires browser image processing.');
+  onLogoStep?.('Logo image conversion', false);
+  if (imageBytes.mimeType === 'image/jpeg' || imageBytes.mimeType === 'image/jpg') {
+    let converted: Uint8Array;
+    try { converted = convertJpegToPng(imageBytes.bytes).bytes; }
+    catch (error) {
+      const candidate = error && typeof error === 'object' ? error as { category?: unknown } : {};
+      if (candidate.category === 'too-large') throw new LogoPreparationError('logo-size-exceeded', 'Logo image conversion', 'Logo dimensions exceed the image limit.');
+      if (candidate.category === 'image-encoding-failed') throw new LogoPreparationError('logo-encoding-failed', 'Logo image conversion', 'Logo conversion failed.');
+      throw new LogoPreparationError('logo-image-invalid', 'Logo image conversion', 'Logo image data is invalid.');
+    }
+    const dataUrl = imageDataUri({ bytes: converted, mimeType: 'image/png' });
+    if (dataUrl.length > MAX_EMBEDDED_IMAGE_CHARS) throw new LogoPreparationError('logo-size-exceeded', 'Logo image conversion', 'Converted logo exceeds the embedded image limit.');
+    onLogoStep?.('Logo image conversion', true);
+    onLogoStep?.('Logo loaded and encoded', true);
+    return dataUrl;
+  }
+  if (!canConvertWebpOrGifLogoInBrowser()) throw new LogoPreparationError('logo-processing-unavailable', 'Logo image conversion', 'WebP and GIF logos require browser image processing.');
   try {
     const image = await decodeImage(imageDataUri(imageBytes));
     if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth > 4096 || image.naturalHeight > 4096) {
-      throw new LogoPreparationError('logo-size-exceeded', 'Logo browser image conversion', 'Logo dimensions exceed the image limit.');
+      throw new LogoPreparationError('logo-size-exceeded', 'Logo image conversion', 'Logo dimensions exceed the image limit.');
     }
     const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d');
-    if (!context) throw new LogoPreparationError('logo-processing-unavailable', 'Logo browser image conversion', 'Logo canvas is unavailable.');
+    if (!context) throw new LogoPreparationError('logo-processing-unavailable', 'Logo image conversion', 'Logo canvas is unavailable.');
     context.drawImage(image, 0, 0);
     const dataUrl = canvasDataUrl(canvas);
-    if (dataUrl.length > MAX_EMBEDDED_IMAGE_CHARS) throw new LogoPreparationError('logo-size-exceeded', 'Logo browser image conversion', 'Logo PNG exceeds the embedded image limit.');
-    onLogoStep?.('Logo browser image conversion', true);
+    if (dataUrl.length > MAX_EMBEDDED_IMAGE_CHARS) throw new LogoPreparationError('logo-size-exceeded', 'Logo image conversion', 'Logo PNG exceeds the embedded image limit.');
+    onLogoStep?.('Logo image conversion', true);
     onLogoStep?.('Logo loaded and encoded', true);
     return dataUrl;
   } catch (error) {
     if (error instanceof LogoPreparationError) throw error;
-    throw new LogoPreparationError('logo-processing-unavailable', 'Logo browser image conversion', 'Logo conversion failed.');
+    throw new LogoPreparationError('logo-processing-unavailable', 'Logo image conversion', 'Logo conversion failed.');
   }
 }
-
-async function circularPng(sourceUri: string, assetBaseUrl?: string): Promise<{ dataUrl: string; metrics: PhotoMetrics }> {
-  const sourceImageBytes = await sourceImage(sourceUri, assetBaseUrl);
-  const sourceDataUrl = imageDataUri(sourceImageBytes);
-  const image = await decodeImage(sourceDataUrl);
-  if (!image.naturalWidth || !image.naturalHeight) throw new ImagePreparationError('image-decode-failed', 'Image dimensions are unavailable.');
-  const finalCanvas = drawCircularAvatar(image, image.naturalWidth, image.naturalHeight);
-  let dataUrl = canvasDataUrl(finalCanvas);
-  if (dataUrlMetrics(dataUrl, sourceImageBytes.bytes.length).pngBytes > AVATAR_TARGET_BYTES) {
-    quantize(finalCanvas, 5); dataUrl = canvasDataUrl(finalCanvas);
-  }
-  if (dataUrlMetrics(dataUrl, sourceImageBytes.bytes.length).pngBytes > AVATAR_TARGET_BYTES) {
-    quantize(finalCanvas, 4); dataUrl = canvasDataUrl(finalCanvas);
-  }
-  if (dataUrl.length > MAX_EMBEDDED_IMAGE_CHARS) throw new ImagePreparationError('too-large', 'Avatar PNG exceeds the embedded image limit.');
-  return { dataUrl, metrics: dataUrlMetrics(dataUrl, sourceImageBytes.bytes.length) };
-}
-
 export interface SignatureAssetOptions {
   assetBaseUrl?: string;
   includePhoto?: boolean;
   configuredLogoPath?: string;
   onLogoStep?: (stage: LogoStage, succeeded: boolean) => void;
-  avatarProcessor?: (source: string | AvatarInput, onStage?: (stage: AvatarStage, succeeded: boolean) => void) => { dataUrl: string; metrics: PhotoMetrics } | Promise<{ dataUrl: string; metrics: PhotoMetrics }>;
   onAvatarStep?: (stage: AvatarStage, succeeded: boolean) => void;
 }
 export async function prepareSignatureAssets(profile: UserProfile, config: OrganizationConfig, options: SignatureAssetOptions = {}): Promise<PreparedSignatureAssets> {
@@ -403,9 +334,11 @@ export async function prepareSignatureAssets(profile: UserProfile, config: Organ
   const hasPhoto = Boolean(profile.photoDataUrl || (profile.photoBytes && profile.photoMimeType));
   if (options.includePhoto !== false && hasPhoto) {
     try {
-      const avatar = options.avatarProcessor
-        ? await options.avatarProcessor(profile.photoBytes && profile.photoMimeType ? { bytes: profile.photoBytes, mimeType: profile.photoMimeType } : profile.photoDataUrl!, options.onAvatarStep)
-        : await circularPng(profile.photoDataUrl!, options.assetBaseUrl);
+      let avatarSource: string | { bytes: Uint8Array; mimeType: string };
+      if (profile.photoBytes && profile.photoMimeType) avatarSource = { bytes: profile.photoBytes, mimeType: profile.photoMimeType };
+      else if (profile.photoDataUrl!.startsWith('data:image/')) avatarSource = profile.photoDataUrl!;
+      else avatarSource = await sourceImage(profile.photoDataUrl!, options.assetBaseUrl);
+      const avatar = processAvatarInput(avatarSource, options.onAvatarStep);
       const fit = fitAvatarWithinSignatureBudget(profile, embeddedConfig, avatar.dataUrl);
       signatureHtml = fit.html; preparedProfile = fit.profile; photoIssue = fit.issue;
       if (fit.included) photoMetrics = avatar.metrics;

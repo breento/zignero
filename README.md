@@ -1,29 +1,31 @@
 # Zignero
 
-The current application/package version remains 0.1.2. The tested Classic Outlook runtime and avatar support are documented under Unreleased for a future 0.1.3 release.
+Zignero v0.1.3 is a static Outlook add-in that creates a personalized Microsoft 365 email signature. It supports manual and automatic insertion across the four Outlook clients listed below. There is no application backend.
 
-Zignero is a static Outlook add-in that creates a personalized Microsoft 365 email signature. It supports manual insertion and optional automatic insertion when a message is composed. There is no application backend.
+It supports manual insertion and optional automatic insertion when a message is composed.
 
 ## Compatibility
 
 | Outlook client | Status |
 | --- | --- |
-| Outlook Web | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
-| Outlook for Mac | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
-| New Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion, including formatting and images |
-| Classic Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion, NAA, Graph profile and photo, and full signature with embedded avatar. Contact icons retain a small vertical alignment offset. |
+| Outlook Web | Tested: preview, manual and automatic insertion, NAA, Graph profile and images |
+| Outlook for Mac | Tested: preview, manual and automatic insertion, NAA, Graph profile and images |
+| New Outlook for Windows (Windows 11 ARM) | Tested: preview, manual and automatic insertion, including images and formatting |
+| Classic Outlook for Windows (Windows 11 ARM) | Tested: preview, manual and automatic insertion, NAA, Graph profile and images |
 
 ## Signature rendering in Classic Outlook
 
 Zignero keeps one universal signature template. The layout uses presentation tables and explicit table-cell padding instead of relying on margins on text `div` elements. Vertical spacing is specified in points, and text line heights are derived from the configured font sizes. `mso-line-height-rule:exactly` and zero Word table spacing are used where they help Classic Outlook's Word-based renderer. Contact icons are 12 × 12 pixels and their cells use middle vertical alignment with the same line height as the adjacent text. Text cells have no fixed heights, so longer contact values can wrap.
 
-Manual comparison on Outlook Web and Classic Outlook found the overall signature layout nearly identical after the spacing changes. A small vertical alignment offset remains between contact icons and their text in Classic Outlook. Automatic event insertion has since been tested separately and works in the listed Windows 11 ARM environment.
+Manual comparison on Outlook Web and Classic Outlook found the overall layout and contact icon alignment visually acceptable. Rendering is not pixel-identical between Outlook clients.
 
 ## Classic Outlook event runtime and avatar
 
-Classic Outlook's JavaScript-only event runtime was manually tested on Windows 11 ARM. Automatic event activation, silent NAA, Graph profile and photo retrieval, and insertion of the complete signature with a circular transparent avatar all succeeded. The existing Canvas route remains in use when its browser APIs are available; the event runtime uses the shared browser-independent pixel engine when they are absent.
+All four clients in the compatibility table have passed manual preview, manual insertion, and automatic insertion tests. Every client uses the same browser-independent avatar pixel engine and the same signature renderer. Graph photos are processed as bytes, then cropped, antialiased, encoded as a transparent PNG, and embedded as Base64. Classic Outlook's JavaScript-only event runtime needs no DOM, Canvas, `Image`, `FileReader`, `TextEncoder`, or `TextDecoder` for avatar processing.
 
-That runtime has no `TextEncoder` or `TextDecoder`. The former PNG codec attempted to initialize those globals when its module loaded. The pinned UPNG 2.2.2 codec works without them; Pako's UTF-8 helpers use their own fallback. PNG chunk CRCs are checked by Zignero before decode. The codec is not updated frequently, so review its source, dependency audit, and Classic runtime behavior before changing the pinned version. Pako 2.2.0 is its sole transitive dependency.
+PNG logos are CRC-checked and embedded unchanged. JPEG logos are decoded with the pinned JPEG codec and converted to PNG with UPNG, including JPEG orientation. WebP and GIF logos use browser Canvas conversion to preserve existing format support; these formats are not available in Classic Outlook's JavaScript-only event runtime, so the signature is inserted without a logo there. JPEG logo conversion is covered by automated tests but has not been separately hand-validated in every Outlook client. Logo source data is capped at 512 KB and dimensions at 4096 × 4096 pixels. Graph profile photos are capped at 256 KB; avatar engine input is capped at 512 KB and 1 million pixels. Avatar output is 64 × 64 and at most 8 KB. The complete signature stays under 30,000 HTML characters.
+
+The tested Classic runtime has no `TextEncoder` or `TextDecoder`. UPNG 2.2.2 works without those globals and Pako 2.2.0 is its only transitive dependency. UPNG is not updated frequently, so review its source, dependency audit, and Classic runtime behavior before changing the pinned version.
 
 The JPEG and PNG codec probes are kept as isolated troubleshooting tools. The PNG probe uses synthetic pixels, inserts its generated PNG, and does not use NAA or Graph. Build both with `npm run build:classic-codec-probes`; outputs go under ignored `publish/classic-jpeg-probe/` and `publish/classic-png-probe/`. The separate Graph/NAA Classic diagnostic add-in is built with `npm run build:classic-diagnostics`.
 
@@ -41,6 +43,12 @@ The JPEG and PNG codec probes are kept as isolated troubleshooting tools. The PN
 The runtime registers `onNewMessageComposeHandler` synchronously with `Office.actions.associate()`, then calls `Office.onReady()` explicitly. In the Outlook runtime investigation, registration completed and logged successfully without that explicit readiness call, but Outlook did not invoke the compose handler. Adding `Office.onReady()` immediately after registration made the event arrive. Keep this order: registration first, readiness call second. Initialization failures are caught and logged by generic category; they do not prevent the event handler's `finally` block from calling `event.completed()`.
 
 Startup and event boundary logs contain only generic status text. More detailed progress logs are enabled by `debug: true`; failures log only a stage and category. Tokens, profile values, Graph response bodies, photos, and signature HTML are never logged. Debug defaults to `false`.
+
+## Signature replacement limitation
+
+Manual tests found that Outlook Web and New Outlook can append a second signature after a user edits the automatically inserted signature and then clicks **Insert signature**. Classic Outlook and Outlook for Mac have shown replacement behavior in the tested scenarios. The task pane advises users to remove an edited signature before inserting another one.
+
+Read-only inspection in New Outlook and Classic Outlook returned the same structure: one `id="Signature"` after automatic insertion; no such ID after editing; one at a different position after reinsertion; and one still present after manual removal. The Zignero `data-zignero-signature` marker and `id="x_Signature"` were absent throughout. These results did not reliably identify the active signature or explain the clients' different replacement behavior. Zignero therefore retains native `setSignatureAsync()` and does not search for or remove signature-like content. This can leave duplicates in Outlook Web or New Outlook after a manually edited signature is reinserted.
 
 ## Local development
 
@@ -98,13 +106,12 @@ npx office-addin-manifest validate manifest-oracle.xml
 
 The Oracle URLs use `https://static.onbreento.nl/zignero/`. Vite's `/zignero/` base is used for application bundles and config fetches; `launch-event.html` uses a relative `launch-event.js` path. The publication config points the logo to `/zignero/assets/logo.png`.
 
-To copy the prepared files to Oracle from the repository root, stage with SCP and then copy with sudo. These commands do not remove other files or sibling publications:
+To copy the prepared files to Oracle from the repository root, stage with SCP and then copy with sudo. These commands only update `/zignero/`; they leave the origin-root NAA allowlist and diagnostic publications untouched:
 
 ```sh
-ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'mkdir -p /tmp/zignero-v012'
-scp -i ~/.ssh/oracle-ed25519 -r ./publish/zignero ubuntu@10.0.3.132:/tmp/zignero-v012/
-scp -i ~/.ssh/oracle-ed25519 ./publish/origin-root/.well-known/microsoft-officeaddins-allowed.json ubuntu@10.0.3.132:/tmp/zignero-v012/microsoft-officeaddins-allowed.json
-ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'sudo install -d /srv/www/static.onbreento.nl/public/zignero /srv/www/static.onbreento.nl/public/.well-known && sudo cp -a /tmp/zignero-v012/zignero/. /srv/www/static.onbreento.nl/public/zignero/ && sudo cp -a /tmp/zignero-v012/microsoft-officeaddins-allowed.json /srv/www/static.onbreento.nl/public/.well-known/microsoft-officeaddins-allowed.json'
+ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'mkdir -p /tmp/zignero-v013'
+scp -i ~/.ssh/oracle-ed25519 -r ./publish/zignero ubuntu@10.0.3.132:/tmp/zignero-v013/
+ssh -i ~/.ssh/oracle-ed25519 ubuntu@10.0.3.132 'sudo cp -a /tmp/zignero-v013/zignero/. /srv/www/static.onbreento.nl/public/zignero/'
 ```
 
 Sideload `manifest-oracle.xml` to test the hosted app. It keeps the established Oracle-test GUID. `manifest.xml` keeps the regular add-in GUID and localhost URLs. The Oracle test URL is internal-only behind the existing Caddy and Traefik setup; this release procedure does not change that infrastructure. For organization-wide use, central deployment through the Microsoft 365 admin center remains the production option for event-based activation.

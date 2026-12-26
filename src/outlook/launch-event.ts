@@ -1,7 +1,7 @@
 import { fetchProfile, type GraphPhotoStage } from '../auth/graph';
 import { validateConfig } from '../signature/config';
-import { hasCanvasImageProcessing, prepareSignatureAssets, type LogoIssue, type LogoResponseDiagnostic, type LogoStage, type LogoUrlDiagnostic, type PhotoIssue } from '../signature/images';
-import { processAvatarInput, type AvatarStage } from '../signature/avatar-pixels';
+import { prepareSignatureAssets, type LogoIssue, type LogoResponseDiagnostic, type LogoStage, type LogoUrlDiagnostic, type PhotoIssue } from '../signature/images';
+import type { AvatarStage } from '../signature/avatar-pixels';
 import { escapeHtml } from '../signature/engine';
 import { resolvePublicAssetBase, resolvePublicAssetUrl } from '../runtime/public-url';
 import { insertSignature } from './insert';
@@ -124,15 +124,13 @@ export async function onNewMessageComposeHandler(event: LaunchEvent): Promise<vo
     lastSuccessfulStage = stage; eventLog(stage);
 
     stage = 'NestedAppAuth available';
-    const canvasAvailable = hasCanvasImageProcessing();
     const includePhoto = true;
     let failedGraphPhotoStage: GraphPhotoStage | undefined;
     let avatarLastSuccessfulStage: EventStage = 'Graph profile retrieved';
-    if (!canvasAvailable) eventLog('Using browser-independent avatar processing because canvas image APIs are unavailable');
     const graph = await fetchProfile({
       allowInteraction: false,
       includePhoto,
-      includePhotoDataUrl: canvasAvailable,
+      includePhotoDataUrl: false,
       onSilentAuth: (state) => {
         eventLog(`Silent authentication ${state}`);
         if (state === 'completed') { stage = 'Silent authentication successful'; lastSuccessfulStage = stage; eventLog(stage); }
@@ -164,7 +162,6 @@ export async function onNewMessageComposeHandler(event: LaunchEvent): Promise<vo
     const prepared = await prepareSignatureAssets(graph.profile, config, {
       assetBaseUrl,
       includePhoto,
-      avatarProcessor: canvasAvailable ? undefined : processAvatarInput,
       configuredLogoPath,
       onAvatarStep: (avatarStage, succeeded) => {
         stage = avatarStage;

@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeJpeg } from '@jimp/jpeg-js';
+import UPNG from '@upng/upng-js/dist/UPNG.esm.js';
 import { decodeBase64, encodeBase64 } from '../src/signature/base64';
 import { defaultConfig } from '../src/signature/config';
 import { renderSignature } from '../src/signature/engine';
 import { contactIconDataUri } from '../src/signature/icons';
-import { hasCanvasImageProcessing, prepareSignatureAssets, resolveImageUrl } from '../src/signature/images';
+import { prepareSignatureAssets, resolveImageUrl } from '../src/signature/images';
 import { resolvePublicAssetBase, resolvePublicAssetUrl } from '../src/runtime/public-url';
 
 const { createNestablePublicClientApplication } = vi.hoisted(() => ({ createNestablePublicClientApplication: vi.fn() }));
+function jpegFixture(width = 96, height = 96): Uint8Array {
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const offset = (y * width + x) * 4;
+    pixels[offset] = (x * 3) & 255;
+    pixels[offset + 1] = (y * 3) & 255;
+    pixels[offset + 2] = ((x + y) * 2) & 255;
+    pixels[offset + 3] = 255;
+  }
+  return encodeJpeg({ width, height, data: pixels }, { quality: 84 });
+}
 vi.mock('@azure/msal-browser', () => ({ createNestablePublicClientApplication }));
 
 afterEach(() => {
@@ -69,7 +81,7 @@ describe('signature assets without a browser renderer', () => {
     expect(noArrayBuffer.logoIssue).toBe('logo-arraybuffer-unavailable');
   });
 
-  it('continues without document/location, embeds the PNG logo and contact icons, and omits only the avatar', async () => {
+  it('continues without browser globals, embeds the PNG logo and contact icons, and omits only the avatar when requested', async () => {
     vi.stubGlobal('document', undefined);
     vi.stubGlobal('window', undefined);
     vi.stubGlobal('location', undefined);
@@ -77,7 +89,6 @@ describe('signature assets without a browser renderer', () => {
     vi.stubGlobal('FileReader', undefined);
     vi.stubGlobal('TextDecoder', undefined);
     vi.stubGlobal('TextEncoder', undefined);
-    expect(hasCanvasImageProcessing()).toBe(false);
 
     const logoBytes = decodeBase64(contactIconDataUri('website').split(',')[1]);
     const arrayBuffer = Uint8Array.from(logoBytes).buffer as ArrayBuffer;
@@ -105,35 +116,127 @@ describe('signature assets without a browser renderer', () => {
     expect(html.length).toBeLessThanOrEqual(30_000);
   });
 
-  it('keeps the existing Canvas avatar path when image APIs are available', () => {
-    vi.stubGlobal('Image', function ImageStub() {});
+  it('uses the same browser-independent avatar output for binary, data-URI, and fetched preview inputs', async () => {
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('location', undefined);
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('FileReader', undefined);
+    vi.stubGlobal('TextDecoder', undefined);
+    vi.stubGlobal('TextEncoder', undefined);
+    const bytes = jpegFixture();
+    const dataUri = `data:image/jpeg;base64,${encodeBase64(bytes)}`;
+    const logo = contactIconDataUri('website');
+    const config = { ...defaultConfig, logo };
+    const binary = await prepareSignatureAssets({ displayName: 'Alex', photoBytes: bytes, photoMimeType: 'image/jpeg' }, config);
+    const uri = await prepareSignatureAssets({ displayName: 'Alex', photoDataUrl: dataUri }, config);
+    vi.stubGlobal('window', { location: { href: 'https://localhost:3001/' } });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({}) }) });
-    expect(hasCanvasImageProcessing()).toBe(true);
+    vi.stubGlobal('Image', function ImageStub() {});
+    const browser = await prepareSignatureAssets({ displayName: 'Alex', photoBytes: bytes, photoMimeType: 'image/jpeg' }, config);
+
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe('https://static.onbreento.nl/zignero/assets/avatar.jpg');
+      return { ok: true, headers: { get: (name: string) => name === 'content-type' ? 'image/jpeg' : String(bytes.length) }, arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as Response;
+    }));
+    const fetched = await prepareSignatureAssets({ displayName: 'Alex', photoDataUrl: '/zignero/assets/avatar.jpg' }, config, { assetBaseUrl: 'https://static.onbreento.nl/zignero/' });
+
+    expect(binary.profile.photoDataUrl).toBe(uri.profile.photoDataUrl);
+    expect(binary.profile.photoDataUrl).toBe(fetched.profile.photoDataUrl);
+    expect(binary.profile.photoDataUrl).toBe(browser.profile.photoDataUrl);
+    expect(binary.profile.photoDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(renderSignature(binary.profile, binary.config)).toContain('alt="Profile photo"');
+    expect(renderSignature(uri.profile, uri.config)).toContain('alt="Profile photo"');
+    expect(renderSignature(fetched.profile, fetched.config)).toContain('alt="Profile photo"');
+    expect(fetched.photoIssue).toBeUndefined();
   });
 
-  it('still uses the existing Canvas crop and embeds the circular avatar in browser runtimes', async () => {
+  it('passes validated PNG logos through byte-for-byte and rejects a bad PNG CRC', async () => {
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('location', undefined);
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('TextDecoder', undefined);
+    vi.stubGlobal('TextEncoder', undefined);
+    const logo = contactIconDataUri('website');
+    const original = decodeBase64(logo.split(',')[1]);
+    const valid = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo });
+    expect(valid.config.logo).toBe(logo);
+    expect(valid.logoIssue).toBeUndefined();
+
+    const corrupt = original.slice();
+    corrupt[29] ^= 1;
+    const invalid = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo: `data:image/png;base64,${encodeBase64(corrupt)}` });
+    expect(invalid.logoIssue).toBe('logo-png-invalid');
+    expect(invalid.config.logo).toBe('');
+    expect(invalid.signatureHtml).not.toContain('alt="Northstar Studio"');
+  });
+
+  it('converts JPEG logos with the shared codecs while preserving source dimensions', async () => {
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('location', undefined);
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('FileReader', undefined);
+    vi.stubGlobal('TextDecoder', undefined);
+    vi.stubGlobal('TextEncoder', undefined);
+    const source = jpegFixture(80, 40);
+    const logo = `data:image/jpeg;base64,${encodeBase64(source)}`;
+    const prepared = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo });
+    expect(prepared.logoIssue).toBeUndefined();
+    expect(prepared.config.logo).toMatch(/^data:image\/png;base64,/);
+    const png = decodeBase64(prepared.config.logo!.split(',')[1]);
+    const decoded = UPNG.decode(Uint8Array.from(png).buffer as ArrayBuffer);
+    expect([decoded.width, decoded.height]).toEqual([80, 40]);
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe('https://static.onbreento.nl/zignero/assets/logo.jpg');
+      return { ok: true, headers: { get: (name: string) => name === 'content-type' ? 'image/jpeg' : String(source.length) }, arrayBuffer: async () => Uint8Array.from(source).buffer } as unknown as Response;
+    }));
+    const fetched = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo: '/zignero/assets/logo.jpg' }, { assetBaseUrl: 'https://static.onbreento.nl/zignero/' });
+    expect(fetched.config.logo).toBe(prepared.config.logo);
+
+    const tooWide = source.slice();
+    const frame = tooWide.findIndex((byte, index) => byte === 0xff && [0xc0, 0xc1, 0xc2, 0xc3].includes(tooWide[index + 1]));
+    expect(frame).toBeGreaterThanOrEqual(0);
+    tooWide[frame + 7] = 0x10; tooWide[frame + 8] = 0x01;
+    const oversized = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo: `data:image/jpeg;base64,${encodeBase64(tooWide)}` });
+    expect(oversized.logoIssue).toBe('logo-size-exceeded');
+    expect(oversized.config.logo).toBe('');
+  });
+
+  it.each(['image/webp', 'image/gif'])('retains browser conversion for %s and uses the logoless fallback without browser APIs', async (mimeType) => {
     const png = contactIconDataUri('website');
     class ImageStub {
-      naturalWidth = 24;
-      naturalHeight = 24;
+      naturalWidth = 40;
+      naturalHeight = 20;
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       set src(_value: string) { this.onload?.(); }
     }
-    const context = {
-      imageSmoothingEnabled: false,
-      imageSmoothingQuality: 'low',
-      beginPath: vi.fn(), arc: vi.fn(), clip: vi.fn(), drawImage: vi.fn()
-    };
-    const canvas = { width: 0, height: 0, getContext: () => context, toDataURL: () => png };
-    vi.stubGlobal('Image', ImageStub);
+    const canvas = { width: 0, height: 0, getContext: () => ({ drawImage: vi.fn() }), toDataURL: () => png };
+    vi.stubGlobal('window', { location: { href: 'https://localhost:3001/' } });
     vi.stubGlobal('document', { createElement: () => canvas });
+    vi.stubGlobal('Image', ImageStub);
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      headers: { get: (name: string) => name === 'content-type' ? mimeType : '3' },
+      arrayBuffer: async () => Uint8Array.of(1, 2, 3).buffer
+    }) as unknown as Response));
+    const source = mimeType === 'image/webp' ? '/assets/logo.webp' : '/assets/logo.gif';
+    const browser = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo: source }, { assetBaseUrl: 'https://localhost:3001/' });
+    expect(browser.config.logo).toBe(png);
 
-    const prepared = await prepareSignatureAssets({ displayName: 'Alex', photoDataUrl: png }, { ...defaultConfig, logo: png }, { includePhoto: true });
-    expect(prepared.profile.photoDataUrl).toBe(png);
-    expect(renderSignature(prepared.profile, prepared.config)).toContain('alt="Profile photo"');
-    expect(context.arc).toHaveBeenCalled();
-    expect(context.drawImage).toHaveBeenCalled();
+    vi.stubGlobal('window', undefined);
+    vi.stubGlobal('document', undefined);
+    vi.stubGlobal('Image', undefined);
+    const classic = await prepareSignatureAssets({ displayName: 'Alex' }, { ...defaultConfig, logo: source }, { assetBaseUrl: 'https://localhost:3001/' });
+    expect(classic.logoIssue).toBe('logo-processing-unavailable');
+    expect(classic.config.logo).toBe('');
+    expect(classic.signatureHtml).not.toContain('alt="Northstar Studio"');
   });
 });
 

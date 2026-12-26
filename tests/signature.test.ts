@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultConfig, validateConfig, validateUrl } from '../src/signature/config';
 import { escapeHtml, renderSignature } from '../src/signature/engine';
 import { contactIconDataUri } from '../src/signature/icons';
-import { AVATAR_SIZE, centerCrop, dataUriToBlob, decodeImage, drawCircularAvatar, fitAvatarWithinSignatureBudget, resolveImageUrl } from '../src/signature/images';
+import { fitAvatarWithinSignatureBudget, resolveImageUrl } from '../src/signature/images';
 import type { UserProfile } from '../src/signature/types';
 const renderConfig = { ...defaultConfig, logo: contactIconDataUri('website') };
 const base: UserProfile = { displayName: 'A <B> & "C"', email: 'alex@example.test', jobTitle: 'Designer', department: 'Studio', mobilePhone: '+31 6 0000' };
@@ -69,40 +69,6 @@ describe('signature engine', () => {
     expect(resolveImageUrl('data:image/png;base64,AA==', 'https://localhost:3001/')).toBe('data:image/png;base64,AA==');
     expect(() => resolveImageUrl('https://images.example/logo.png', 'https://localhost:3001/')).toThrow(/add-in origin/);
   });
-  it('center-crops square, portrait, and landscape images without changing aspect ratio', () => {
-    expect(centerCrop(96, 96)).toEqual({ sx: 0, sy: 0, sw: 96, sh: 96 });
-    expect(centerCrop(80, 120)).toEqual({ sx: 0, sy: 20, sw: 80, sh: 80 });
-    expect(centerCrop(160, 90)).toEqual({ sx: 35, sy: 0, sw: 90, sh: 90 });
-    expect(() => centerCrop(0, 40)).toThrow(/invalid/);
-  });
-  it('draws a 4x supersampled circular crop and downsamples to 64 by 64', () => {
-    const records: Array<{ width: number; height: number; arcs: unknown[][]; clipped: boolean; draws: unknown[][]; quality?: string }> = [];
-    const makeCanvas = () => {
-      const record = { width: 0, height: 0, arcs: [], clipped: false, draws: [] } as typeof records[number];
-      const context = {
-        imageSmoothingEnabled: false, set imageSmoothingQuality(value: 'low' | 'medium' | 'high') { record.quality = value; }, beginPath() {},
-        arc(...args: unknown[]) { record.arcs.push(args); }, clip() { record.clipped = true; },
-        drawImage(...args: unknown[]) { record.draws.push(args); }
-      } as unknown as CanvasRenderingContext2D;
-      const canvas = { get width() { return record.width; }, set width(v: number) { record.width = v; }, get height() { return record.height; }, set height(v: number) { record.height = v; }, getContext() { return context; } } as unknown as HTMLCanvasElement;
-      records.push(record);
-      return canvas;
-    };
-    const source = { naturalWidth: 160, naturalHeight: 90 } as HTMLImageElement;
-    const result = drawCircularAvatar(source, source.naturalWidth, source.naturalHeight, makeCanvas);
-    expect(AVATAR_SIZE).toBe(64);
-    expect(records.map(({ width, height }) => [width, height])).toEqual([[256, 256], [64, 64]]);
-    expect(records[0].arcs).toEqual([[128, 128, 128, 0, Math.PI * 2]]);
-    expect(records[0].clipped).toBe(true);
-    expect(records[0].quality).toBe('high'); expect(records[1].quality).toBe('high');
-    expect(records[0].draws[0].slice(1)).toEqual([35, 0, 90, 90, 0, 0, 256, 256]);
-    expect(records[1].draws[0].slice(1)).toEqual([0, 0, 256, 256, 0, 0, 64, 64]);
-    expect(result.width).toBe(64);
-  });
-  it('classifies unavailable canvas contexts as image processing failures', () => {
-    const unavailable = { getContext: () => null } as unknown as HTMLCanvasElement;
-    expect(() => drawCircularAvatar({} as CanvasImageSource, 64, 64, () => unavailable)).toThrow(/canvas is unavailable/);
-  });
   it('omits an avatar when it would exceed the signature budget and keeps the remaining signature', () => {
     const png = `data:image/png;base64,${'A'.repeat(28_000)}`;
     const fit = fitAvatarWithinSignatureBudget({ displayName: 'Pat', email: 'pat@example.test' }, renderConfig, png);
@@ -112,22 +78,6 @@ describe('signature engine', () => {
     expect(fit.html).toContain('mailto:pat@example.test');
     expect(fit.html).toContain('Northstar Studio');
     expect(fit.html.length).toBeLessThanOrEqual(30_000);
-  });
-  it('rejects invalid embedded image data and classifies decode failures', async () => {
-    expect(() => dataUriToBlob('data:image/svg+xml;base64,PHN2Zz4=')).toThrow(/invalid/);
-    expect(dataUriToBlob(contactIconDataUri('website')).type).toBe('image/png');
-    const oldImageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Image');
-    class FailedImage {
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      set src(_value: string) { this.onerror?.(); }
-    }
-    Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: FailedImage });
-    try { await expect(decodeImage('data:image/png;base64,AA==')).rejects.toThrow(/decoded/); }
-    finally {
-      if (oldImageDescriptor) Object.defineProperty(globalThis, 'Image', oldImageDescriptor);
-      else Reflect.deleteProperty(globalThis, 'Image');
-    }
   });
   it('omits a missing photo and retains configured logo dimensions', () => {
     const html = renderSignature({ displayName: 'Taylor' }, { ...renderConfig, logoWidth: 96, logoHeight: 28 });
