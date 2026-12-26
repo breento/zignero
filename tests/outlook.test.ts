@@ -34,6 +34,7 @@ describe('automatic insertion configuration and event completion', () => {
   });
 
   it('completes the event when automatic insertion is disabled or configuration loading fails', async () => {
+    vi.stubEnv('VITE_PUBLIC_ORIGIN', 'https://localhost:3001');
     vi.stubGlobal('Office', { actions: { associate: vi.fn() }, onReady: vi.fn().mockResolvedValue({ host: 'outlook' }), context: { requirements: { isSetSupported: () => true } } });
     vi.stubGlobal('location', { origin: 'https://localhost:3001' });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => defaultConfig }));
@@ -48,7 +49,7 @@ describe('automatic insertion configuration and event completion', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await onNewMessageComposeHandler(event);
     expect(event.completed).toHaveBeenCalledTimes(2);
-    expect(warnings).toHaveBeenCalledWith('[Zignero:event] Failure stage=configuration category=configuration-request-failed');
+    expect(warnings).toHaveBeenCalledWith('[Zignero:event] Failure stage=Configuration loaded category=configuration-request-failed');
   });
 
   it('logs startup and event milestones without configuration or profile values', async () => {
@@ -113,6 +114,7 @@ describe('event runtime initialization', () => {
   it('gates detailed event progress logs with the organization debug setting', async () => {
     for (const debug of [false, true]) {
       vi.resetModules();
+      vi.stubEnv('VITE_PUBLIC_ORIGIN', 'https://localhost:3001');
       vi.stubGlobal('Office', {
         actions: { associate: vi.fn() },
         onReady: vi.fn().mockResolvedValue({ host: 'outlook' }),

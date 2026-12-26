@@ -21,6 +21,7 @@ function photoMessage(diagnostic: PhotoIssue): string {
     'too-large': 'Profile photo is too large to embed; the avatar was omitted.',
     'image-decode-failed': 'Profile photo decoding failed; the avatar was omitted.',
     'image-processing-failed': 'Profile photo processing failed; the avatar was omitted.',
+    'image-encoding-failed': 'Profile photo encoding failed; the avatar was omitted.',
     'signature-size-exceeded': 'Signature size limit exceeded; the avatar was omitted.'
   };
   return messages[diagnostic];

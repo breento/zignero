@@ -15,7 +15,10 @@ export function validateConfig(value: unknown): OrganizationConfig {
   const dimension = (key: string) => { const n = v[key]; if (typeof n !== 'number' || !Number.isInteger(n) || n < 16 || n > 512) throw new Error(`Invalid image dimension: ${key}`); return n; };
   if (v.template !== 'compact') throw new Error('Unsupported signature template.');
   const website = typeof v.website === 'string' && v.website.trim() ? validateUrl(v.website.trim()) : undefined;
-  const logo = validateUrl(text('logo'), true);
+  let logo: string | undefined;
+  if (typeof v.logo === 'string' && v.logo.trim()) {
+    try { logo = validateUrl(v.logo.trim(), true); } catch { logo = undefined; }
+  }
   const accentColor = typeof v.accentColor === 'string' ? v.accentColor : typeof v.primaryColor === 'string' ? v.primaryColor : defaultConfig.accentColor;
   if (!/^#[\da-fA-F]{6}$/.test(accentColor)) throw new Error('Invalid accent color.');
   const contactStyle = v.contactStyle === undefined ? defaultConfig.contactStyle : v.contactStyle;

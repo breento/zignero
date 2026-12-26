@@ -85,8 +85,9 @@ export function renderSignature(profile: UserProfile, config: OrganizationConfig
   const role = roleText ? `<tr><td style="padding:1.5pt 0 0 0;color:${typography.secondaryTextColor};font-size:${typography.roleSizePt}pt;line-height:${lineHeightPt(typography.roleSizePt)}pt;mso-line-height-rule:exactly;">${roleText}</td></tr>` : '';
   const contacts = renderContacts(profile, config);
   const avatar = profile.photoDataUrl ? `<td valign="top" style="vertical-align:top;padding:1px 14px 0 0;"><img src="${imageSource(profile.photoDataUrl)}" width="${config.avatarWidth}" height="${config.avatarHeight}" alt="Profile photo" style="display:block;width:${config.avatarWidth}px;height:${config.avatarHeight}px;border:0;" /></td>` : '';
-  const logoImage = `<img src="${escapeHtml(imageSource(config.logo))}" width="${config.logoWidth}" height="${config.logoHeight}" alt="${escapeHtml(config.organizationName)}" style="display:block;width:${config.logoWidth}px;height:${config.logoHeight}px;border:0;" />`;
-  const logo = config.website ? `<a href="${escapeHtml(validateUrl(config.website))}" style="text-decoration:none;">${logoImage}</a>` : logoImage;
+  const logoImage = config.logo ? `<img src="${escapeHtml(imageSource(config.logo))}" width="${config.logoWidth}" height="${config.logoHeight}" alt="${escapeHtml(config.organizationName)}" style="display:block;width:${config.logoWidth}px;height:${config.logoHeight}px;border:0;" />` : '';
+  const logoContent = logoImage && config.website ? `<a href="${escapeHtml(validateUrl(config.website))}" style="text-decoration:none;">${logoImage}</a>` : logoImage;
+  const logo = logoContent ? `<tr><td style="padding:8.25pt 0 0 0;">${logoContent}</td></tr>` : '';
   const values: Record<string, string> = {
     greeting: escapeHtml(config.defaultGreeting), name, role, contacts, avatar, logo,
     fontFamily: font, greetingSizePt: String(typography.greetingSizePt), nameSizePt: String(typography.nameSizePt),

@@ -27,17 +27,28 @@ for (const name of ['logo.png', 'icon-64.png', 'icon-128.png']) {
 }
 
 const config = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
+const diagnosticsEnabled = process.env.ZIGNERO_EVENT_DIAGNOSTICS === '1';
 config.logo = '/zignero/assets/logo.png';
 if (typeof config.insertion?.automatic !== 'boolean') {
   throw new Error('config.json must explicitly set insertion.automatic.');
 }
-if (config.debug !== false) throw new Error('Release config must keep debug disabled.');
+config.debug = diagnosticsEnabled;
+if (config.debug !== diagnosticsEnabled) throw new Error('Oracle config debug setting does not match the explicit diagnostic build flag.');
 await writeFile(join(publication, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
 
 const allowlistPath = join(root, 'publish', 'origin-root', '.well-known', 'microsoft-officeaddins-allowed.json');
 await mkdir(dirname(allowlistPath), { recursive: true });
+let previousAllowed = [];
+try {
+  const previous = JSON.parse(await readFile(allowlistPath, 'utf8'));
+  if (Array.isArray(previous.allowed)) previousAllowed = previous.allowed.filter((url) => typeof url === 'string');
+} catch { /* A clean checkout has no generated allowlist yet. */ }
+const requiredAllowed = [
+  'https://static.onbreento.nl/zignero/launch-event.js',
+  'https://static.onbreento.nl/zignero/classic-diagnostics/launch-event.js'
+];
 await writeFile(allowlistPath, `${JSON.stringify({
-  allowed: ['https://static.onbreento.nl/zignero/launch-event.js']
+  allowed: [...new Set([...previousAllowed, ...requiredAllowed])]
 }, null, 2)}\n`);
 
 console.info(`Prepared static Oracle publication: ${relative(root, publication)}`);

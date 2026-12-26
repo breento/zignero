@@ -1,6 +1,6 @@
-# Zignero 0.1.2
+# Zignero
 
-The current application/package version remains 0.1.2. The Classic Outlook HTML compatibility work is being prepared for a future 0.1.3 release.
+The current application/package version remains 0.1.2. The tested Classic Outlook runtime and avatar support are documented under Unreleased for a future 0.1.3 release.
 
 Zignero is a static Outlook add-in that creates a personalized Microsoft 365 email signature. It supports manual insertion and optional automatic insertion when a message is composed. There is no application backend.
 
@@ -10,14 +10,22 @@ Zignero is a static Outlook add-in that creates a personalized Microsoft 365 ema
 | --- | --- |
 | Outlook Web | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
 | Outlook for Mac | Tested: manual and automatic insertion, NAA, Graph profile, images, and received message rendering |
-| New Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion; formatting correct |
-| Classic Outlook for Windows (Windows 11 ARM) | Manual insertion tested. Automatic insertion does not work yet. Signature formatting is close to Outlook Web after the HTML compatibility changes; contact icon alignment refinement is prepared for manual confirmation. |
+| New Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion, including formatting and images |
+| Classic Outlook for Windows (Windows 11 ARM) | Tested: manual and automatic insertion, NAA, Graph profile and photo, and full signature with embedded avatar. Contact icons retain a small vertical alignment offset. |
 
 ## Signature rendering in Classic Outlook
 
 Zignero keeps one universal signature template. The layout uses presentation tables and explicit table-cell padding instead of relying on margins on text `div` elements. Vertical spacing is specified in points, and text line heights are derived from the configured font sizes. `mso-line-height-rule:exactly` and zero Word table spacing are used where they help Classic Outlook's Word-based renderer. Contact icons are 12 × 12 pixels and their cells use middle vertical alignment with the same line height as the adjacent text. Text cells have no fixed heights, so longer contact values can wrap.
 
-Manual comparison on Outlook Web and Classic Outlook found the overall signature layout nearly identical after the spacing changes. The latest icon-cell alignment refinement still needs confirmation in Classic Outlook. These changes do not address the separate Classic Outlook automatic event-insertion issue.
+Manual comparison on Outlook Web and Classic Outlook found the overall signature layout nearly identical after the spacing changes. A small vertical alignment offset remains between contact icons and their text in Classic Outlook. Automatic event insertion has since been tested separately and works in the listed Windows 11 ARM environment.
+
+## Classic Outlook event runtime and avatar
+
+Classic Outlook's JavaScript-only event runtime was manually tested on Windows 11 ARM. Automatic event activation, silent NAA, Graph profile and photo retrieval, and insertion of the complete signature with a circular transparent avatar all succeeded. The existing Canvas route remains in use when its browser APIs are available; the event runtime uses the shared browser-independent pixel engine when they are absent.
+
+That runtime has no `TextEncoder` or `TextDecoder`. The former PNG codec attempted to initialize those globals when its module loaded. The pinned UPNG 2.2.2 codec works without them; Pako's UTF-8 helpers use their own fallback. PNG chunk CRCs are checked by Zignero before decode. The codec is not updated frequently, so review its source, dependency audit, and Classic runtime behavior before changing the pinned version. Pako 2.2.0 is its sole transitive dependency.
+
+The JPEG and PNG codec probes are kept as isolated troubleshooting tools. The PNG probe uses synthetic pixels, inserts its generated PNG, and does not use NAA or Graph. Build both with `npm run build:classic-codec-probes`; outputs go under ignored `publish/classic-jpeg-probe/` and `publish/classic-png-probe/`. The separate Graph/NAA Classic diagnostic add-in is built with `npm run build:classic-diagnostics`.
 
 ## How it works
 
@@ -59,10 +67,11 @@ brk-multihub://static.onbreento.nl
 
 NAA uses the origin only: the Oracle redirect has no `/zignero/` path. Keep the existing delegated Microsoft Graph `User.Read` permission and grant tenant consent if the organization requires it. Do not configure a client secret. The production build embeds the public client and tenant IDs into its JavaScript bundle.
 
-For event-runtime SSO/NAA, the origin-root file `/.well-known/microsoft-officeaddins-allowed.json` must list the exact event JavaScript URL. The Oracle build prepares `publish/origin-root/.well-known/microsoft-officeaddins-allowed.json` with only:
+For event-runtime SSO/NAA, the origin-root file `/.well-known/microsoft-officeaddins-allowed.json` must list each exact event JavaScript URL. The current Oracle test build prepares `publish/origin-root/.well-known/microsoft-officeaddins-allowed.json` with the production runtime and the separate Classic diagnostic runtime:
 
 ```text
 https://static.onbreento.nl/zignero/launch-event.js
+https://static.onbreento.nl/zignero/classic-diagnostics/launch-event.js
 ```
 
 The file belongs at the webroot origin (`/srv/www/static.onbreento.nl/public/.well-known/`), not under `/zignero/`. The localhost file under `public/.well-known/` remains for development.
@@ -80,7 +89,7 @@ npm run validate:troubleshooting
 npm audit
 ```
 
-`npm run build:oracle` builds the regular add-in with Vite base `/zignero/`, then prepares a filtered static publication in `publish/zignero/`. It includes only the task pane, event runtime, required bundles, logo, icons, and config. It does not include the diagnostic probe or Microsoft reference sample. It replaces only `publish/zignero/` and leaves `publish/diagnostics/` and `publish/microsoft-reference/` intact. The generated `publish/` directory and `dist/` are ignored by Git.
+`npm run build:oracle` builds the regular add-in with Vite base `/zignero/`, then prepares a filtered static publication in `publish/zignero/`. It includes only the task pane, event runtime, required bundles, logo, icons, and config. It does not include diagnostic probes or the Microsoft reference sample. It replaces only `publish/zignero/` and leaves other publication folders intact. The generated `publish/` directory and `dist/` are ignored by Git. Set `ZIGNERO_EVENT_DIAGNOSTICS=1` only for an explicitly requested troubleshooting build; normal builds leave debug disabled.
 
 ```sh
 npm run build:oracle
@@ -110,7 +119,7 @@ Sideload `manifest-oracle.xml` to test the hosted app. It keeps the established 
 
 ## Troubleshooting resources
 
-The minimum probe (`manifest-diagnostic*.xml`, `public/diagnostics/`) and the Microsoft Set Signature reference (`manifest-microsoft-reference*.xml`, `public/microsoft-reference/`) are separate troubleshooting tools. They are excluded from `publish/zignero/`. Microsoft sample files remain byte-for-byte unchanged and retain their upstream MIT license and attribution in `MICROSOFT-REFERENCE-TEST.md`.
+The minimum probe (`manifest-diagnostic*.xml`, `public/diagnostics/`), Classic event and codec probes, and Microsoft Set Signature reference (`manifest-microsoft-reference*.xml`, `public/microsoft-reference/`) are separate troubleshooting tools. They are excluded from `publish/zignero/`. Microsoft sample files remain byte-for-byte unchanged and retain their upstream MIT license and attribution in `MICROSOFT-REFERENCE-TEST.md`.
 
 If the event runtime starts but the compose handler does not run, verify the installed manifest and the runtime requests, then check the `Office.actions.associate()` / `Office.onReady()` order in the event bundle. `event.completed()` is called in `finally` on every handler path. Remove and re-sideload after manifest changes; refresh Outlook after static file changes. The diagnostic notification probe is separate from dispatch: its `Notification failed` log indicates a synchronous notification API exception, and that probe does not affect the production handler.
 

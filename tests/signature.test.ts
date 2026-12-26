@@ -24,6 +24,23 @@ describe('signature engine', () => {
     expect(() => validateConfig({ ...defaultConfig, accentColor: 'red' })).toThrow(/color/);
     expect(() => validateConfig({ ...defaultConfig, contactStyle: 'emojis' })).toThrow(/contact style/);
   });
+  it('treats a missing or unsafe logo as optional while preserving the rest of the configuration', () => {
+    expect(validateConfig({ ...defaultConfig, logo: undefined }).logo).toBeUndefined();
+    expect(validateConfig({ ...defaultConfig, logo: 'javascript:alert(1)' }).logo).toBeUndefined();
+    const config = validateConfig({ ...defaultConfig, logo: undefined });
+    const html = renderSignature({ displayName: 'Pat', email: 'pat@example.test' }, config);
+    expect(html).toContain('Pat');
+    expect(html).toContain('mailto:pat@example.test');
+    expect(html).not.toContain('alt="Northstar Studio"');
+    expect(html).not.toContain('padding:8.25pt 0 0 0;');
+  });
+  it('keeps a valid root-relative Oracle logo path unchanged across repeated validation', () => {
+    const raw = { ...defaultConfig, logo: '/zignero/assets/logo.png' };
+    const once = validateConfig(raw);
+    const twice = validateConfig(once);
+    expect(once.logo).toBe('/zignero/assets/logo.png');
+    expect(twice.logo).toBe('/zignero/assets/logo.png');
+  });
   it('allows HTTPS links and same-origin assets, rejects unsafe schemes', () => {
     expect(validateUrl('https://example.test/a')).toBe('https://example.test/a');
     expect(validateUrl('/assets/logo.png', true)).toBe('/assets/logo.png');

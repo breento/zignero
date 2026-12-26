@@ -2,6 +2,7 @@ node_modules/
 dist/
 publish/
 public/launch-event.js
+public/classic-diagnostics/launch-event.js
 .env*
 !.env.example
 *.log
